@@ -1,6 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { UserProfile, AppRole } from '../types';
-import { subscribeUsers, addOrUpdateUser, deleteUserDoc, batchUpsertUsers, batchDeleteUsers, replaceUserEmailDoc } from '../lib/firebase';
+import {
+  subscribeUsers,
+  addOrUpdateUser,
+  deleteUserDoc,
+  batchUpsertUsers,
+  batchDeleteUsers,
+  replaceUserEmailDoc,
+  provisionStaffWithSecondaryApp,
+  syncLegacyUsersToStaffRoles,
+  sendResetPasswordEmail,
+} from '../lib/firebase';
 import { 
   Users, 
   UserPlus, 
@@ -22,7 +32,8 @@ import {
   Square,
   CheckCircle,
   SlidersHorizontal,
-  Settings
+  Send,
+  Copy
 } from 'lucide-react';
 
 interface AccountManagerProps {
@@ -52,21 +63,28 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
   // Create / Edit states
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingEmail, setEditingEmail] = useState<string | null>(null); // null = creating new
+  const [editingUid, setEditingUid] = useState<string | undefined>(undefined);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formJabatan, setFormJabatan] = useState('');
-  const [formPassword, setFormPassword] = useState('');
   const [formRole, setFormRole] = useState<AppRole>('Pemohon');
   const [formStatus, setFormStatus] = useState<'Menunggu Persetujuan' | 'Disetujui' | 'Ditolak'>('Disetujui');
   const [formPermissions, setFormPermissions] = useState<string[]>([]);
+  const [isSavingUser, setIsSavingUser] = useState(false);
+  const [provisionedTempInfo, setProvisionedTempInfo] = useState<{
+    email: string;
+    tempPassword: string;
+    verificationSent: boolean;
+  } | null>(null);
 
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Real-time user loading from Firestore
+  // Real-time user loading from Firestore + sync legacy users missing staff_roles
   useEffect(() => {
     const unsubscribe = subscribeUsers((firestoreUsers) => {
       setUsers(firestoreUsers);
+      syncLegacyUsersToStaffRoles(firestoreUsers).catch(console.error);
     });
     return () => unsubscribe();
   }, []);
@@ -79,13 +97,14 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
 
   const openAddForm = () => {
     setEditingEmail(null);
+    setEditingUid(undefined);
     setFormName('');
     setFormEmail('');
     setFormJabatan('');
-    setFormPassword('');
     setFormRole('Pemohon');
     setFormStatus('Disetujui');
     setFormPermissions(getDefaultPermissionsForRole('Pemohon'));
+    setProvisionedTempInfo(null);
     setErrorMsg('');
     setSuccessMsg('');
     setIsFormOpen(true);
@@ -93,16 +112,17 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
 
   const openEditForm = (user: UserProfile) => {
     setEditingEmail(user.email);
+    setEditingUid(user.uid);
     setFormName(user.nama);
     setFormEmail(user.email);
     setFormJabatan(user.jabatan);
-    setFormPassword(user.password || 'pegawai123');
     setFormRole(user.role);
-    setFormStatus(user.status || 'Disetujui');
+    setFormStatus(user.status || (user.isActive === false ? 'Ditolak' : 'Disetujui'));
     setFormPermissions(user.permissions && user.permissions.length > 0 
       ? user.permissions 
       : getDefaultPermissionsForRole(user.role)
     );
+    setProvisionedTempInfo(null);
     setErrorMsg('');
     setSuccessMsg('');
     setIsFormOpen(true);
@@ -122,7 +142,8 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
   const handleApproveUser = (user: UserProfile, status: 'Disetujui' | 'Ditolak') => {
     const updatedUser: UserProfile = { 
       ...user, 
-      status 
+      status,
+      isActive: status === 'Disetujui',
     };
     addOrUpdateUser(updatedUser).then(() => {
       pushNotification(
@@ -155,7 +176,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
     if (selectedEmails.length === 0) return;
     const targets = users.filter(u => selectedEmails.includes(u.email));
     
-    batchUpsertUsers(targets.map(u => ({ ...u, status }))).then(() => {
+    batchUpsertUsers(targets.map(u => ({ ...u, status, isActive: status === 'Disetujui' }))).then(() => {
       pushNotification(
         'Pembaruan Akun Massal',
         `Status ${selectedEmails.length} akun berhasil diubah menjadi ${status.toUpperCase()}.`,
@@ -206,7 +227,10 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
     }
 
     if (confirm(`Apakah Anda yakin ingin menghapus ${selectedEmails.length} akun terdaftar secara permanen?`)) {
-      batchDeleteUsers(selectedEmails).then(() => {
+      const targets = users
+        .filter(u => selectedEmails.includes(u.email))
+        .map(u => ({ email: u.email, uid: u.uid }));
+      batchDeleteUsers(targets).then(() => {
         pushNotification(
           'Pembersihan Akun Massal',
           `${selectedEmails.length} akun berhasil dihapus dari sistem.`,
@@ -220,18 +244,18 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
     }
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+    setProvisionedTempInfo(null);
 
     const nameClean = formName.trim();
     const emailClean = formEmail.trim().toLowerCase();
     const jabatanClean = formJabatan.trim();
-    const passwordClean = formPassword.trim();
 
-    if (!nameClean || !emailClean || !jabatanClean || !passwordClean) {
-      setErrorMsg('Semua kolom wajib diisi.');
+    if (!nameClean || !emailClean || !jabatanClean) {
+      setErrorMsg('Nama lengkap, email, dan jabatan wajib diisi.');
       return;
     }
 
@@ -240,72 +264,77 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
       return;
     }
 
-    if (passwordClean.length < 6) {
-      setErrorMsg('Sandi pengaman minimal harus 6 karakter.');
-      return;
-    }
-
-    if (editingEmail === null) {
-      // Create new user mode
-      const alreadyExists = users.some(u => u.email.toLowerCase() === emailClean);
-      if (alreadyExists) {
-        setErrorMsg('Email ini sudah terdaftar. Gunakan alamat email lain.');
-        return;
-      }
-
-      const newUser: UserProfile = {
-        email: emailClean,
-        nama: nameClean,
-        jabatan: jabatanClean,
-        role: formRole,
-        password: passwordClean,
-        status: formStatus,
-        permissions: formPermissions
-      };
-
-      addOrUpdateUser(newUser).then(() => {
-        pushNotification(
-          'Akun Baru Ditambahkan',
-          `Akun ${newUser.nama} (${newUser.role}) berhasil ditambahkan ke database sistem.`,
-          'success'
-        );
-        setSuccessMsg('Akun baru berhasil ditambahkan!');
-      }).catch(e => {
-        console.error(e);
-        setErrorMsg('Gagal menambahkan akun ke database.');
-      });
-    } else {
-      // Edit mode
-      const existingUser = users.find(u => u.email.toLowerCase() === editingEmail.toLowerCase());
-      if (!existingUser) {
-        setErrorMsg('Akun yang diedit tidak ditemukan.');
-        return;
-      }
-
-      if (editingEmail.toLowerCase() !== emailClean) {
+    setIsSavingUser(true);
+    try {
+      if (editingEmail === null) {
         const alreadyExists = users.some(u => u.email.toLowerCase() === emailClean);
         if (alreadyExists) {
-          setErrorMsg('Email baru ini sudah digunakan oleh akun lain.');
+          setErrorMsg('Email ini sudah terdaftar. Gunakan alamat email lain atau edit akun yang ada.');
           return;
         }
-      }
 
-      const updatedUser: UserProfile = {
-        email: emailClean,
-        nama: nameClean,
-        jabatan: jabatanClean,
-        role: formRole,
-        password: passwordClean,
-        status: formStatus,
-        permissions: formPermissions
-      };
+        // Provision account via Secondary App Pattern so Super Admin stays logged in
+        const result = await provisionStaffWithSecondaryApp({
+          email: emailClean,
+          nama: nameClean,
+          jabatan: jabatanClean,
+          role: formRole,
+          status: formStatus,
+          permissions: formPermissions,
+        });
 
-      const savePromise = editingEmail.toLowerCase() !== emailClean
-        ? replaceUserEmailDoc(editingEmail, updatedUser)
-        : addOrUpdateUser(updatedUser);
+        pushNotification(
+          'Akun Baru Ditambahkan',
+          `Akun ${result.user.nama} (${result.user.role}) berhasil diprovisikan tanpa memutus sesi admin.`,
+          'success'
+        );
 
-      savePromise.then(() => {
-        // If editing self, update the current active user session!
+        if (result.tempPassword) {
+          setProvisionedTempInfo({
+            email: emailClean,
+            tempPassword: result.tempPassword,
+            verificationSent: result.verificationSent,
+          });
+          setSuccessMsg(
+            result.verificationSent
+              ? 'Akun Firebase Auth dibuat, email verifikasi terkirim, & profil staf tersimpan!'
+              : 'Akun Firebase Auth dibuat & profil staf tersimpan!'
+          );
+        } else if (result.alreadyInAuth) {
+          setSuccessMsg('Email sudah terdaftar di Firebase Auth; profil & hak akses Firestore telah disinkronkan.');
+        }
+      } else {
+        const existingUser = users.find(u => u.email.toLowerCase() === editingEmail.toLowerCase());
+        if (!existingUser) {
+          setErrorMsg('Akun yang diedit tidak ditemukan.');
+          return;
+        }
+
+        if (editingEmail.toLowerCase() !== emailClean) {
+          const alreadyExists = users.some(u => u.email.toLowerCase() === emailClean);
+          if (alreadyExists) {
+            setErrorMsg('Email baru ini sudah digunakan oleh akun lain.');
+            return;
+          }
+        }
+
+        const updatedUser: UserProfile = {
+          ...(existingUser.uid ? { uid: existingUser.uid } : {}),
+          email: emailClean,
+          nama: nameClean,
+          jabatan: jabatanClean,
+          role: formRole,
+          status: formStatus,
+          isActive: formStatus === 'Disetujui',
+          permissions: formPermissions,
+        };
+
+        if (editingEmail.toLowerCase() !== emailClean) {
+          await replaceUserEmailDoc(editingEmail, updatedUser);
+        } else {
+          await addOrUpdateUser(updatedUser);
+        }
+
         if (currentUser && currentUser.email.toLowerCase() === editingEmail.toLowerCase()) {
           onUpdateCurrentUser(updatedUser);
         }
@@ -315,31 +344,71 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
           `Informasi profil dan hak akses akun ${updatedUser.nama} berhasil disimpan.`,
           'info'
         );
-        setSuccessMsg('Informasi akun berhasil disimpan!');
-      }).catch(e => {
-        console.error(e);
-        setErrorMsg('Gagal memperbarui akun di database.');
-      });
+        setSuccessMsg('Informasi akun & hak akses berhasil diperbarui!');
+        setTimeout(() => {
+          setIsFormOpen(false);
+          setErrorMsg('');
+          setSuccessMsg('');
+        }, 900);
+      }
+    } catch (err: any) {
+      console.error(err);
+      if (err?.code === 'auth/operation-not-allowed') {
+        setErrorMsg('Metode Email/Password belum aktif di Firebase Console. Aktifkan di Authentication → Sign-in method → Email/Password.');
+      } else {
+        setErrorMsg(`Gagal menyimpan akun: ${err?.message || err}`);
+      }
+    } finally {
+      setIsSavingUser(false);
     }
-
-    setTimeout(() => {
-      setIsFormOpen(false);
-      setErrorMsg('');
-      setSuccessMsg('');
-    }, 1000);
   };
 
-  const handleDeleteUser = (email: string, name: string) => {
-    if (currentUser && currentUser.email.toLowerCase() === email.toLowerCase()) {
+  const handleProvisionLegacyAuth = async (user: UserProfile) => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setProvisionedTempInfo(null);
+    setIsSavingUser(true);
+    try {
+      const result = await provisionStaffWithSecondaryApp({
+        email: user.email,
+        nama: user.nama,
+        jabatan: user.jabatan,
+        role: user.role,
+        status: user.status || 'Disetujui',
+        permissions: user.permissions && user.permissions.length > 0 ? user.permissions : getDefaultPermissionsForRole(user.role),
+      });
+      if (result.tempPassword) {
+        setProvisionedTempInfo({
+          email: user.email,
+          tempPassword: result.tempPassword,
+          verificationSent: result.verificationSent,
+        });
+        setSuccessMsg(`Akun Firebase Auth untuk ${user.email} berhasil diaktifkan via Secondary App!`);
+      } else {
+        setSuccessMsg(`${user.email} sudah memiliki akun di Firebase Auth; staff_roles telah disinkronkan.`);
+      }
+    } catch (err: any) {
+      if (err?.code === 'auth/operation-not-allowed') {
+        setErrorMsg('Metode Email/Password belum aktif di Firebase Console. Aktifkan di Authentication → Sign-in method → Email/Password.');
+      } else {
+        setErrorMsg(`Gagal mengaktivasi Firebase Auth: ${err?.message || err}`);
+      }
+    } finally {
+      setIsSavingUser(false);
+    }
+  };
+
+  const handleDeleteUser = (user: UserProfile) => {
+    if (currentUser && currentUser.email.toLowerCase() === user.email.toLowerCase()) {
       alert('Anda tidak dapat menghapus akun Anda sendiri yang sedang digunakan saat ini!');
       return;
     }
 
-    if (confirm(`Apakah Anda yakin ingin menghapus akun ${name} (${email}) secara permanen? Sesi masuk akun tersebut akan dicabut.`)) {
-      deleteUserDoc(email).then(() => {
+    if (confirm(`Apakah Anda yakin ingin menghapus akun ${user.nama} (${user.email}) secara permanen? Sesi masuk akun tersebut akan dicabut.`)) {
+      deleteUserDoc(user.email, user.uid).then(() => {
         pushNotification(
           'Akun Dihapus',
-          `Akun milik ${name} telah dibersihkan secara permanen dari sistem.`,
+          `Akun milik ${user.nama} telah dibersihkan secara permanen dari sistem.`,
           'alert'
         );
       }).catch(e => {
@@ -396,11 +465,11 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
   return (
     <div className="space-y-6 text-left">
       {/* Tab Header Banner */}
-      <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors">
-        <div>
-          <h2 className="text-xl font-black text-gray-900 dark:text-neutral-100 tracking-tight flex items-center gap-2">
-            <Users className="w-6 h-6 text-scb-green" />
-            Pengelolaan Akun &amp; Matriks Hak Akses
+      <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-black text-gray-900 dark:text-neutral-100 tracking-tight flex items-center gap-2">
+            <Users className="w-5 h-5 sm:w-6 sm:h-6 text-scb-green shrink-0" />
+            <span>Pengelolaan Akun &amp; Matriks Hak Akses</span>
           </h2>
           <p className="text-xs text-gray-500 dark:text-neutral-400 font-medium mt-1">
             Manajemen otentikasi kredensial, ceklist perizinan modul per-peran, dan aksi masal akun pegawai SCB-GO.
@@ -410,7 +479,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
         <button
           type="button"
           onClick={openAddForm}
-          className="flex items-center gap-1.5 py-2.5 px-4 bg-scb-green hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer shrink-0"
+          className="w-full md:w-auto flex items-center justify-center gap-1.5 py-2.5 px-4 bg-scb-green hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer shrink-0"
           id="btn-add-new-account"
         >
           <UserPlus className="w-4 h-4" />
@@ -420,12 +489,12 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
 
       {/* Pending Approvals Section */}
       {pendingUsers.length > 0 && (
-        <div className="bg-amber-50/70 dark:bg-amber-950/10 border border-amber-200/50 dark:border-amber-900/30 rounded-2xl p-5 space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className="flex items-center gap-2">
+        <div className="bg-amber-50/70 dark:bg-amber-950/10 border border-amber-200/50 dark:border-amber-900/30 rounded-2xl p-4 sm:p-5 space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
+          <div className="flex items-start gap-2.5">
             <span className="p-1.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400 rounded-lg shrink-0">
-              <ShieldAlert className="w-5 h-5 animate-bounce" />
+              <ShieldAlert className="w-5 h-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-black text-amber-900 dark:text-amber-300">
                 Persetujuan Akun Pending ({pendingUsers.length})
               </h3>
@@ -439,21 +508,21 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
             {pendingUsers.map((pendingUser) => (
               <div 
                 key={pendingUser.email} 
-                className="bg-white dark:bg-neutral-900 p-4 rounded-xl border border-amber-200/30 dark:border-amber-950 flex items-center justify-between gap-4 shadow-sm"
+                className="bg-white dark:bg-neutral-900 p-4 rounded-xl border border-amber-200/50 dark:border-amber-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm min-w-0"
               >
-                <div className="space-y-1">
-                  <div className="font-bold text-xs text-gray-800 dark:text-neutral-200 flex items-center gap-1.5">
-                    {pendingUser.nama}
-                    <span className="text-[9px] px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-400 font-extrabold rounded">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-bold text-xs text-gray-800 dark:text-neutral-200 flex flex-wrap items-center gap-1.5">
+                    <span className="break-words">{pendingUser.nama}</span>
+                    <span className="text-[9px] px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-400 font-extrabold rounded shrink-0">
                       {pendingUser.jabatan}
                     </span>
                   </div>
-                  <div className="text-[10px] text-gray-500 font-mono block">
+                  <div className="text-[10px] text-gray-500 font-mono block break-all">
                     {pendingUser.email}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   <button
                     type="button"
                     onClick={() => handleApproveUser(pendingUser, 'Disetujui')}
@@ -480,12 +549,12 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
       {/* Main layout container with lists */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
-        {/* Left Side: Users Search & Table with Batch Checklist */}
-        <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-sm overflow-hidden transition-colors">
+        {/* Left Side: Users Search & Table / Mobile Cards with Batch Checklist */}
+        <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-sm overflow-hidden transition-colors min-w-0">
           
           {/* Filter Bar */}
-          <div className="p-4 border-b border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-neutral-900/50 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="relative flex-1 w-full">
+          <div className="p-4 border-b border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-neutral-900/50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-0">
               <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
                 <Search className="w-4 h-4" />
               </span>
@@ -498,7 +567,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                 id="search-accounts"
               />
             </div>
-            <div className="text-[11px] font-bold text-gray-500 dark:text-neutral-400 shrink-0 bg-white dark:bg-neutral-800 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-neutral-700">
+            <div className="text-[11px] font-bold text-gray-500 dark:text-neutral-400 shrink-0 bg-white dark:bg-neutral-800 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-neutral-700 text-center">
               Total: {filteredUsers.length} Akun
             </div>
           </div>
@@ -507,7 +576,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
           {selectedEmails.length > 0 && (
             <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-900/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 animate-in fade-in duration-150">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-900 dark:text-emerald-300">
-                <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>{selectedEmails.length} akun tercentang</span>
               </div>
 
@@ -551,11 +620,140 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
             </div>
           )}
 
-          {/* Accounts List Table */}
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (< md) */}
+          <div className="md:hidden divide-y divide-gray-100 dark:divide-neutral-800">
+            {filteredUsers.length === 0 ? (
+              <div className="py-10 px-4 text-center text-gray-400 dark:text-neutral-500 text-xs font-medium">
+                Tidak ada akun pegawai yang cocok dengan kata pencarian.
+              </div>
+            ) : (
+              filteredUsers.map((user) => {
+                const isSelf = currentUser?.email.toLowerCase() === user.email.toLowerCase();
+                const isChecked = selectedEmails.includes(user.email);
+                const userPerms = user.permissions || getDefaultPermissionsForRole(user.role);
+
+                return (
+                  <div
+                    key={`mobile-${user.email}`}
+                    className={`p-4 space-y-3 transition-colors ${
+                      isChecked ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => handleToggleSelectUser(user.email)}
+                          className="w-4 h-4 mt-0.5 rounded border-gray-300 text-scb-green focus:ring-scb-green cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-xs text-gray-900 dark:text-neutral-100 break-words">{user.nama}</span>
+                            {isSelf && (
+                              <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 text-[8px] font-black rounded uppercase tracking-wider shrink-0">
+                                Sesi Anda
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-gray-500 dark:text-neutral-400 font-mono break-all">{user.email}</p>
+                          <p className="text-[11px] text-gray-600 dark:text-neutral-300 font-semibold">{user.jabatan}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(user)}
+                          className="p-2 bg-gray-50 dark:bg-neutral-800 text-gray-600 dark:text-neutral-300 hover:text-scb-green hover:bg-scb-light-green rounded-lg transition-colors cursor-pointer border border-gray-200 dark:border-neutral-700"
+                          title="Edit Profil & Matriks Ceklist Modul"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSelf}
+                          onClick={() => handleDeleteUser(user)}
+                          className={`p-2 rounded-lg transition-colors border ${
+                            isSelf
+                              ? 'text-gray-300 dark:text-neutral-700 border-gray-100 dark:border-neutral-800 cursor-not-allowed'
+                              : 'text-red-500 bg-red-50/70 dark:bg-red-950/20 border-red-200/50 dark:border-red-900/30 hover:bg-red-100 cursor-pointer'
+                          }`}
+                          title={isSelf ? "Tidak bisa menghapus akun sendiri" : "Hapus Akun"}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {user.status === 'Menunggu Persetujuan' ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200/40">
+                              Menunggu
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveUser(user, 'Disetujui')}
+                              className="p-1 bg-emerald-100 text-emerald-700 rounded cursor-pointer"
+                              title="Setujui"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveUser(user, 'Ditolak')}
+                              className="p-1 bg-red-100 text-red-700 rounded cursor-pointer"
+                              title="Tolak"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${
+                            user.status === 'Ditolak'
+                              ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400 border-red-200/40'
+                              : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border-emerald-200/40'
+                          }`}>
+                            {user.status || 'Disetujui'}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRoleDirect(user)}
+                          disabled={isSelf}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase border ${
+                            isSelf ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                          } ${
+                            user.role === 'Super Admin'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400 border-amber-200/40'
+                              : user.role === 'Operator'
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-400 border-purple-200/40'
+                                : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-400 border-blue-200/40'
+                          }`}
+                        >
+                          <Shield className="w-2.5 h-2.5" />
+                          <span>{user.role}</span>
+                        </button>
+                      </div>
+
+                      <span className="text-[10px] text-gray-400 dark:text-neutral-500 font-medium">
+                        {userPerms.length} modul aktif
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop/Tablet Accounts List Table (md+) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-gray-50 dark:bg-neutral-800 text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-neutral-850">
+                <tr className="bg-gray-50 dark:bg-neutral-800 text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-neutral-800">
                   <th className="py-3 px-3 text-center w-10">
                     <button
                       type="button"
@@ -577,7 +775,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-neutral-850 text-xs">
+              <tbody className="divide-y divide-gray-100 dark:divide-neutral-800 text-xs">
                 {filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-gray-400 dark:text-neutral-500 font-medium">
@@ -593,7 +791,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                     return (
                       <tr 
                         key={user.email} 
-                        className={`hover:bg-gray-50/80 dark:hover:bg-neutral-850/50 transition-colors ${
+                        className={`hover:bg-gray-50/80 dark:hover:bg-neutral-800/50 transition-colors ${
                           isChecked ? 'bg-emerald-50/30 dark:bg-emerald-950/20' : ''
                         }`}
                       >
@@ -606,22 +804,22 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                             id={`chk-user-${user.email.replace(/[^a-zA-Z0-9]/g, '-')}`}
                           />
                         </td>
-                        <td className="py-3.5 px-4 space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-gray-800 dark:text-neutral-200">
+                        <td className="py-3.5 px-4 space-y-0.5 max-w-[220px]">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-gray-800 dark:text-neutral-200 break-words">
                               {user.nama}
                             </span>
                             {isSelf && (
-                              <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 text-[8px] font-black rounded uppercase tracking-wider">
+                              <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 text-[8px] font-black rounded uppercase tracking-wider shrink-0">
                                 Sesi Anda
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-gray-500 dark:text-neutral-400 font-mono block">
+                          <span className="text-[10px] text-gray-500 dark:text-neutral-400 font-mono block break-all">
                             {user.email}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-gray-600 dark:text-neutral-350 font-semibold">
+                        <td className="py-3.5 px-4 text-gray-600 dark:text-neutral-300 font-semibold">
                           {user.jabatan}
                         </td>
                         <td className="py-3.5 px-4 text-center">
@@ -650,10 +848,10 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                               </div>
                             </div>
                           ) : (
-                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border whitespace-nowrap ${
                               user.status === 'Ditolak'
-                                ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400 border-red-200/30'
-                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border-emerald-200/30'
+                                ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400 border-red-200/40'
+                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border-emerald-200/40'
                             }`}>
                               {user.status || 'Disetujui'}
                             </span>
@@ -665,7 +863,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                               type="button"
                               onClick={() => handleToggleRoleDirect(user)}
                               disabled={isSelf}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase transition-all shadow-sm ${
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase transition-all shadow-sm whitespace-nowrap ${
                                 isSelf ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer hover:scale-105 active:scale-95'
                               } ${
                                 user.role === 'Super Admin'
@@ -699,11 +897,11 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
                             <button
                               type="button"
                               disabled={isSelf}
-                              onClick={() => handleDeleteUser(user.email, user.nama)}
+                              onClick={() => handleDeleteUser(user)}
                               className={`p-1.5 rounded-lg transition-colors ${
                                 isSelf 
                                   ? 'text-gray-200 dark:text-neutral-800 cursor-not-allowed' 
-                                  : 'text-red-400 hover:text-red-650 hover:bg-red-50 dark:hover:bg-neutral-850 cursor-pointer'
+                                  : 'text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-neutral-800 cursor-pointer'
                               }`}
                               title={isSelf ? "Tidak bisa menghapus akun sendiri" : "Hapus Akun"}
                               id={`btn-delete-user-${user.email.replace(/[^a-zA-Z0-9]/g, '-')}`}
@@ -720,7 +918,7 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
             </table>
           </div>
 
-          <div className="p-4 border-t border-gray-100 dark:border-neutral-850 bg-gray-50/30 dark:bg-neutral-900/30 text-[11px] text-gray-550 dark:text-neutral-450 flex items-start gap-2">
+          <div className="p-4 border-t border-gray-100 dark:border-neutral-800 bg-gray-50/30 dark:bg-neutral-900/30 text-[11px] text-gray-500 dark:text-neutral-400 flex items-start gap-2">
             <Info className="w-4 h-4 text-scb-green shrink-0 mt-0.5" />
             <span>
               <strong>Matriks Hak Akses &amp; Ceklist:</strong> Centang satu atau beberapa akun di atas untuk menjalankan aksi massal (Setujui, Tolak, Ubah Peran, Hapus). Pilih ikon pensil (<Edit2 className="w-3 h-3 inline" />) untuk menyesuaikan ceklist perizinan modul individual per pegawai.
@@ -729,284 +927,353 @@ export default function AccountManager({ currentUser, onUpdateCurrentUser, pushN
 
         </div>
 
-        {/* Right Side: Quick Account Form & Permissions Checklist Pane */}
-        <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-sm overflow-hidden p-6 text-left transition-colors">
-          {isFormOpen ? (
-            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-200">
-              <div className="flex items-center justify-between border-b border-gray-100 dark:border-neutral-800 pb-3">
-                <h3 className="font-bold text-sm text-gray-900 dark:text-neutral-100 flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-scb-green" />
-                  {editingEmail === null ? 'Tambah Akun Pegawai' : 'Sunting Detail & Akses Akun'}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="p-1 hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-400 hover:text-gray-700 rounded-lg transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {errorMsg && (
-                <div className="p-3 bg-red-50 dark:bg-red-950/20 border border-red-150 dark:border-red-900/30 text-red-700 dark:text-red-400 text-[11px] font-semibold rounded-xl flex items-start gap-2 animate-pulse">
-                  <Info className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {successMsg && (
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-150 dark:border-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold rounded-xl flex items-start gap-2 animate-bounce">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleFormSubmit} className="space-y-3.5" id="form-account-editor">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Nama Lengkap</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
-                      <User className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="text"
-                      value={formName}
-                      onChange={(e) => setFormName(e.target.value)}
-                      placeholder="Contoh: Ust. Hamdan, S.Th.I"
-                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200"
-                      id="form-user-name"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Alamat Email Kerja</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
-                      <Mail className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="email"
-                      value={formEmail}
-                      onChange={(e) => setFormEmail(e.target.value)}
-                      placeholder="nama@baznas.sch.id"
-                      disabled={editingEmail !== null}
-                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200 disabled:bg-gray-100 dark:disabled:bg-neutral-850 disabled:text-gray-400 dark:disabled:text-neutral-500"
-                      id="form-user-email"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Jabatan / Bagian</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
-                      <Briefcase className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="text"
-                      value={formJabatan}
-                      onChange={(e) => setFormJabatan(e.target.value)}
-                      placeholder="Contoh: Pembina Boarding, Guru Tahfidz"
-                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200"
-                      id="form-user-jabatan"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Password Pengaman</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
-                      <Lock className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="text"
-                      value={formPassword}
-                      onChange={(e) => setFormPassword(e.target.value)}
-                      placeholder="Sandi login akun baru"
-                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200"
-                      id="form-user-password"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Peran Utama (Role)</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleRoleChangeInForm('Pemohon')}
-                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formRole === 'Pemohon'
-                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-250 dark:border-blue-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      }`}
-                      id="btn-select-pemohon-role"
-                    >
-                      <span>Pemohon</span>
-                      {formRole === 'Pemohon' && <Check className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRoleChangeInForm('Operator')}
-                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formRole === 'Operator'
-                          ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 border-purple-250 dark:border-purple-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      }`}
-                      id="btn-select-operator-role"
-                    >
-                      <span>Operator</span>
-                      {formRole === 'Operator' && <Check className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRoleChangeInForm('Super Admin')}
-                      disabled={currentUser?.email.toLowerCase() === formEmail.toLowerCase()}
-                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formRole === 'Super Admin'
-                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-250 dark:border-amber-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      } disabled:opacity-50 disabled:cursor-not-allowed`}
-                      id="btn-select-admin-role"
-                    >
-                      <span>Admin</span>
-                      {formRole === 'Super Admin' && <Check className="w-3 h-3" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Granular Module Access Checklist Panel */}
-                <div className="space-y-2 pt-1 border-t border-gray-100 dark:border-neutral-800">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-gray-800 dark:text-neutral-200 flex items-center gap-1.5">
-                      <CheckCircle className="w-3.5 h-3.5 text-scb-green" />
-                      Ceklist Perizinan Akses Modul
-                    </label>
-                    <span className="text-[10px] text-gray-400 font-mono">
-                      {formPermissions.length} / {AVAILABLE_PERMISSIONS.length} Terpilih
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto p-2 bg-gray-50 dark:bg-neutral-850 rounded-xl border border-gray-200 dark:border-neutral-750">
-                    {AVAILABLE_PERMISSIONS.map((perm) => {
-                      const isChecked = formPermissions.includes(perm.id);
-                      return (
-                        <label 
-                          key={perm.id} 
-                          className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${
-                            isChecked 
-                              ? 'bg-white dark:bg-neutral-800 text-gray-800 dark:text-neutral-200 border border-emerald-200/50 dark:border-emerald-900/40 font-semibold shadow-2xs' 
-                              : 'text-gray-500 dark:text-neutral-400 hover:bg-white/60 dark:hover:bg-neutral-800/60'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => togglePermissionInForm(perm.id)}
-                              className="w-3.5 h-3.5 rounded border-gray-300 text-scb-green focus:ring-scb-green cursor-pointer"
-                              id={`chk-perm-${perm.id}`}
-                            />
-                            <span>{perm.label}</span>
-                          </div>
-                          {isChecked && (
-                            <span className="text-[9px] px-1.5 py-0.2 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold rounded">
-                              Aktif
-                            </span>
-                          )}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Status Akun</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFormStatus('Disetujui')}
-                      className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formStatus === 'Disetujui'
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-250 dark:border-emerald-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      }`}
-                      id="btn-form-status-disetujui"
-                    >
-                      <span>Disetujui</span>
-                      {formStatus === 'Disetujui' && <Check className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormStatus('Menunggu Persetujuan')}
-                      className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formStatus === 'Menunggu Persetujuan'
-                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-250 dark:border-amber-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      }`}
-                      id="btn-form-status-menunggu"
-                    >
-                      <span>Menunggu</span>
-                      {formStatus === 'Menunggu Persetujuan' && <Check className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormStatus('Ditolak')}
-                      className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                        formStatus === 'Ditolak'
-                          ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border-red-250 dark:border-red-800 shadow-sm'
-                          : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
-                      }`}
-                      id="btn-form-status-ditolak"
-                    >
-                      <span>Ditolak</span>
-                      {formStatus === 'Ditolak' && <Check className="w-3 h-3" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-2 flex gap-2">
+        {/* Right Side (Desktop) / Modal Overlay (Mobile < lg): Quick Account Form & Permissions Checklist Pane */}
+        <div
+          className={
+            isFormOpen
+              ? 'fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0 lg:block'
+              : 'hidden lg:block'
+          }
+          onClick={() => {
+            if (isFormOpen) setIsFormOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl lg:shadow-sm overflow-hidden text-left transition-colors ${
+              isFormOpen
+                ? 'w-full max-w-lg max-h-[90dvh] flex flex-col lg:max-w-none lg:max-h-none lg:block p-5 sm:p-6'
+                : 'p-6'
+            }`}
+          >
+            {isFormOpen ? (
+              <div className="space-y-4 overflow-y-auto flex-1 pr-0.5 animate-in fade-in zoom-in-95 lg:zoom-in-100 duration-150">
+                <div className="flex items-center justify-between gap-3 border-b border-gray-100 dark:border-neutral-800 pb-3 sticky top-0 bg-white dark:bg-neutral-900 z-10">
+                  <h3 className="font-bold text-sm text-gray-900 dark:text-neutral-100 flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal className="w-4 h-4 text-scb-green shrink-0" />
+                    <span className="truncate">{editingEmail === null ? 'Tambah Akun Pegawai' : 'Sunting Detail & Akses Akun'}</span>
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setIsFormOpen(false)}
-                    className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-750 text-gray-650 dark:text-neutral-300 text-xs font-bold rounded-xl border border-gray-250 dark:border-neutral-700 transition-all cursor-pointer text-center"
-                    id="btn-cancel-form"
+                    className="p-1.5 hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-400 hover:text-gray-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                    aria-label="Tutup form"
                   >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 py-2.5 bg-scb-green hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer text-center"
-                    id="btn-save-form"
-                  >
-                    Simpan Akun
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </form>
-            </div>
-          ) : (
-            <div className="py-8 text-center space-y-4 animate-in fade-in duration-150">
-              <div className="w-16 h-16 bg-scb-light-green dark:bg-emerald-950/40 text-scb-green dark:text-emerald-400 rounded-2xl flex items-center justify-center mx-auto shadow-sm">
-                <ShieldAlert className="w-8 h-8" />
+
+                {errorMsg && (
+                  <div className="p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 text-red-700 dark:text-red-400 text-[11px] font-semibold rounded-xl flex items-start gap-2">
+                    <Info className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                {successMsg && (
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold rounded-xl flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>{successMsg}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleFormSubmit} className="space-y-3.5" id="form-account-editor">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Nama Lengkap</label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
+                        <User className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="text"
+                        value={formName}
+                        onChange={(e) => setFormName(e.target.value)}
+                        placeholder="Contoh: Ust. Hamdan, S.Th.I"
+                        className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200"
+                        id="form-user-name"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Alamat Email Kerja</label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
+                        <Mail className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="email"
+                        value={formEmail}
+                        onChange={(e) => setFormEmail(e.target.value)}
+                        placeholder="nama@baznas.sch.id"
+                        disabled={editingEmail !== null}
+                        className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200 disabled:bg-gray-100 dark:disabled:bg-neutral-800 disabled:text-gray-400 dark:disabled:text-neutral-500"
+                        id="form-user-email"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Jabatan / Bagian</label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
+                        <Briefcase className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="text"
+                        value={formJabatan}
+                        onChange={(e) => setFormJabatan(e.target.value)}
+                        placeholder="Contoh: Pembina Boarding, Guru Tahfidz"
+                        className="w-full text-xs pl-9 pr-3 py-2.5 bg-white dark:bg-neutral-800 border border-gray-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-scb-green focus:border-scb-green text-gray-800 dark:text-neutral-200"
+                        id="form-user-jabatan"
+                      />
+                    </div>
+                  </div>
+
+                  {provisionedTempInfo && (
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl space-y-2 text-[11px]">
+                      <div className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                        <Key className="w-3.5 h-3.5 shrink-0" /> Password Sementara (CSPRNG)
+                      </div>
+                      <p className="text-amber-800 dark:text-amber-400 break-words">
+                        Berikan password sementara berikut ke <strong>{provisionedTempInfo.email}</strong> atau minta staf memakai tombol <em>Lupa / Atur Kata Sandi</em> setelah klik link verifikasi email:
+                      </p>
+                      <div className="flex items-center justify-between gap-2 bg-white dark:bg-neutral-900 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold text-neutral-800 dark:text-neutral-100">
+                        <span className="truncate">{provisionedTempInfo.tempPassword}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(provisionedTempInfo.tempPassword);
+                          }}
+                          className="p-1 text-scb-green hover:bg-emerald-50 dark:hover:bg-neutral-800 rounded cursor-pointer shrink-0"
+                          title="Salin password sementara"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {editingEmail === null ? (
+                    <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/40 rounded-xl text-[11px] text-emerald-900 dark:text-emerald-300 flex items-start gap-2">
+                      <Lock className="w-4 h-4 shrink-0 mt-0.5 text-scb-green" />
+                      <span>
+                        Akun dibuat via <strong>Secondary Firebase App</strong> agar sesi Super Admin tetap aktif. Password acak sementara dibuat aman (<code className="font-mono">crypto.getRandomValues</code>) &amp; email verifikasi dikirim otomatis.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {!editingUid && (
+                        <button
+                          type="button"
+                          disabled={isSavingUser}
+                          onClick={() => {
+                            const target = users.find((u) => u.email.toLowerCase() === editingEmail.toLowerCase());
+                            if (target) handleProvisionLegacyAuth(target);
+                          }}
+                          className="flex-1 py-2 px-3 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-[11px] font-bold rounded-xl border border-amber-200 dark:border-amber-800/40 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <Key className="w-3.5 h-3.5" /> Aktivasi Auth
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isSavingUser}
+                        onClick={async () => {
+                          setErrorMsg('');
+                          setSuccessMsg('');
+                          try {
+                            await sendResetPasswordEmail(formEmail);
+                            setSuccessMsg(`Link reset kata sandi dikirim ke ${formEmail}.`);
+                          } catch (err: any) {
+                            setErrorMsg(err?.message || 'Gagal mengirim email reset password.');
+                          }
+                        }}
+                        className="flex-1 py-2 px-3 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 text-[11px] font-bold rounded-xl border border-blue-200 dark:border-blue-800/40 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Kirim Reset Sandi
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Peran Utama (Role)</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRoleChangeInForm('Pemohon')}
+                        className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formRole === 'Pemohon'
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        }`}
+                        id="btn-select-pemohon-role"
+                      >
+                        <span>Pemohon</span>
+                        {formRole === 'Pemohon' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRoleChangeInForm('Operator')}
+                        className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formRole === 'Operator'
+                            ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        }`}
+                        id="btn-select-operator-role"
+                      >
+                        <span>Operator</span>
+                        {formRole === 'Operator' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRoleChangeInForm('Super Admin')}
+                        disabled={currentUser?.email.toLowerCase() === formEmail.toLowerCase()}
+                        className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formRole === 'Super Admin'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        } disabled:opacity-50 disabled:cursor-not-allowed`}
+                        id="btn-select-admin-role"
+                      >
+                        <span>Admin</span>
+                        {formRole === 'Super Admin' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Granular Module Access Checklist Panel */}
+                  <div className="space-y-2 pt-1 border-t border-gray-100 dark:border-neutral-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-gray-800 dark:text-neutral-200 flex items-center gap-1.5">
+                        <CheckCircle className="w-3.5 h-3.5 text-scb-green shrink-0" />
+                        <span>Ceklist Perizinan Akses Modul</span>
+                      </label>
+                      <span className="text-[10px] text-gray-400 font-mono shrink-0">
+                        {formPermissions.length} / {AVAILABLE_PERMISSIONS.length} Terpilih
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto p-2 bg-gray-50 dark:bg-neutral-800/60 rounded-xl border border-gray-200 dark:border-neutral-700">
+                      {AVAILABLE_PERMISSIONS.map((perm) => {
+                        const isChecked = formPermissions.includes(perm.id);
+                        return (
+                          <label 
+                            key={perm.id} 
+                            className={`flex items-center justify-between gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                              isChecked 
+                                ? 'bg-white dark:bg-neutral-800 text-gray-800 dark:text-neutral-200 border border-emerald-200/50 dark:border-emerald-900/40 font-semibold shadow-2xs' 
+                                : 'text-gray-500 dark:text-neutral-400 hover:bg-white/60 dark:hover:bg-neutral-800/60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => togglePermissionInForm(perm.id)}
+                                className="w-3.5 h-3.5 rounded border-gray-300 text-scb-green focus:ring-scb-green cursor-pointer shrink-0"
+                                id={`chk-perm-${perm.id}`}
+                              />
+                              <span className="leading-snug">{perm.label}</span>
+                            </div>
+                            {isChecked && (
+                              <span className="text-[9px] px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold rounded shrink-0">
+                                Aktif
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700 dark:text-neutral-300 block">Status Akun</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFormStatus('Disetujui')}
+                        className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formStatus === 'Disetujui'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        }`}
+                        id="btn-form-status-disetujui"
+                      >
+                        <span>Disetujui</span>
+                        {formStatus === 'Disetujui' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormStatus('Menunggu Persetujuan')}
+                        className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formStatus === 'Menunggu Persetujuan'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        }`}
+                        id="btn-form-status-menunggu"
+                      >
+                        <span>Menunggu</span>
+                        {formStatus === 'Menunggu Persetujuan' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormStatus('Ditolak')}
+                        className={`py-2 px-1.5 rounded-xl text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                          formStatus === 'Ditolak'
+                            ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border-red-200 dark:border-red-800 shadow-sm'
+                            : 'bg-white dark:bg-neutral-800 text-gray-500 dark:text-neutral-400 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
+                        }`}
+                        id="btn-form-status-ditolak"
+                      >
+                        <span>Ditolak</span>
+                        {formStatus === 'Ditolak' && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsFormOpen(false)}
+                      className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-gray-600 dark:text-neutral-300 text-xs font-bold rounded-xl border border-gray-200 dark:border-neutral-700 transition-all cursor-pointer text-center"
+                      id="btn-cancel-form"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingUser}
+                      className="flex-1 py-2.5 bg-scb-green hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer text-center"
+                      id="btn-save-form"
+                    >
+                      {isSavingUser ? 'Memproses...' : 'Simpan Akun'}
+                    </button>
+                  </div>
+                </form>
               </div>
-              <div className="max-w-xs mx-auto space-y-1.5">
-                <h3 className="font-bold text-sm text-gray-800 dark:text-neutral-200">Panel Interaksi &amp; Ceklist Akun</h3>
-                <p className="text-xs text-gray-500 dark:text-neutral-400 leading-normal">
-                  Gunakan centang di tabel sebelah kiri untuk memilih banyak akun sekaligus, atau klik tombol edit (<Edit2 className="w-3 h-3 inline" />) untuk membuka matriks ceklist perizinan modul per-akun.
-                </p>
+            ) : (
+              <div className="py-8 text-center space-y-4 animate-in fade-in duration-150">
+                <div className="w-16 h-16 bg-scb-light-green dark:bg-emerald-950/40 text-scb-green dark:text-emerald-400 rounded-2xl flex items-center justify-center mx-auto shadow-sm">
+                  <ShieldAlert className="w-8 h-8" />
+                </div>
+                <div className="max-w-xs mx-auto space-y-1.5">
+                  <h3 className="font-bold text-sm text-gray-800 dark:text-neutral-200">Panel Interaksi &amp; Ceklist Akun</h3>
+                  <p className="text-xs text-gray-500 dark:text-neutral-400 leading-normal">
+                    Gunakan centang di tabel sebelah kiri untuk memilih banyak akun sekaligus, atau klik tombol edit (<Edit2 className="w-3 h-3 inline" />) untuk membuka matriks ceklist perizinan modul per-akun.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className="py-2.5 px-4 bg-gray-50 dark:bg-neutral-800 hover:bg-scb-light-green dark:hover:bg-neutral-700 text-scb-green dark:text-emerald-400 text-xs font-bold rounded-xl border border-dashed border-gray-300 dark:border-neutral-700 transition-all cursor-pointer"
+                  id="btn-pane-add-account"
+                >
+                  + Tambah Akun Baru
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={openAddForm}
-                className="py-2.5 px-4 bg-gray-50 dark:bg-neutral-850 hover:bg-scb-light-green dark:hover:bg-neutral-800 text-scb-green dark:text-emerald-400 text-xs font-bold rounded-xl border border-dashed border-gray-300 dark:border-neutral-700 transition-all cursor-pointer"
-                id="btn-pane-add-account"
-              >
-                + Tambah Akun Baru
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
       </div>

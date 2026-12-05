@@ -12,16 +12,26 @@ import AccountManager from './components/AccountManager';
 import EmailNotificationManager from './components/EmailNotificationManager';
 import { APIProvider } from '@vis.gl/react-google-maps';
 
+import { User } from 'firebase/auth';
+import ErrorBoundary from './components/ErrorBoundary';
+
 import { 
   seedInitialData,
+  subscribeAuthState,
+  reloadAndRefreshUserToken,
+  syncVerifiedUserProfile,
+  logoutFirebaseSession,
+  clearAuthLocalCache,
   subscribeVehicles,
   subscribeBookings,
   subscribeNotifications,
   subscribeEmailLogs,
   subscribeEmailSettings,
+  getEmailSettingsCached,
   addOrUpdateVehicle,
   deleteVehicleDoc,
   addOrUpdateBooking,
+  updateBookingFields,
   deleteBookingDoc,
   addOrUpdateNotification,
   markNotificationReadDoc,
@@ -78,8 +88,153 @@ export default function App() {
   });
   const remindedIdsRef = useRef<Set<string>>(new Set());
 
-  // Seed database once and set up core subscriptions
+  // Auth & Verification Gate State (driven strictly by Firebase Auth onAuthStateChanged)
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [unverifiedUser, setUnverifiedUser] = useState<User | null>(null);
+  const [authBannerMessage, setAuthBannerMessage] = useState('');
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [currentRole, setCurrentRole] = useState<AppRole>('Pemohon');
+  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const lastNotifiedUidRef = useRef<string | null>(null);
+
+  const isVerifiedActiveSession = Boolean(
+    firebaseUser &&
+    firebaseUser.emailVerified &&
+    currentUser &&
+    currentUser.isActive !== false
+  );
+
+  // Firebase Auth Root Gate: only unlock verified & active profiles
   useEffect(() => {
+    let active = true;
+    const unsubscribeAuth = subscribeAuthState(async (fbUser) => {
+      if (!active) return;
+
+      if (!fbUser) {
+        setFirebaseUser(null);
+        setUnverifiedUser(null);
+        setCurrentUser(null);
+        setCurrentRole('Pemohon');
+        setVehicles([]);
+        setBookings([]);
+        setNotifications([]);
+        setNotificationsLoaded(false);
+        setEmailLogs([]);
+        lastNotifiedUidRef.current = null;
+        clearAuthLocalCache();
+        setAuthReady(true);
+        return;
+      }
+
+      setFirebaseUser(fbUser);
+
+      let isVerified = fbUser.emailVerified;
+      try {
+        isVerified = await reloadAndRefreshUserToken(fbUser);
+      } catch (err) {
+        console.warn('Gagal menyegarkan status verifikasi user:', err);
+      }
+      if (!active) return;
+
+      if (!isVerified) {
+        setCurrentUser(null);
+        setCurrentRole('Pemohon');
+        setVehicles([]);
+        setBookings([]);
+        setNotifications([]);
+        setNotificationsLoaded(false);
+        setEmailLogs([]);
+        setUnverifiedUser(fbUser);
+        setCurrentTab('login');
+        setAuthReady(true);
+        return;
+      }
+
+      setUnverifiedUser(null);
+
+      try {
+        const syncResult = await syncVerifiedUserProfile(fbUser);
+        if (!active) return;
+
+        if (syncResult.status === 'ok' && syncResult.profile) {
+          const safeProfile: UserProfile = {
+            ...syncResult.profile,
+          };
+          delete safeProfile.password;
+          setCurrentUser(safeProfile);
+          setCurrentRole(safeProfile.role);
+          setAuthBannerMessage('');
+          localStorage.setItem('scb_active_user', JSON.stringify(safeProfile));
+          localStorage.setItem('scb_role', safeProfile.role);
+          setCurrentTab((prev) => (prev === 'login' ? 'dashboard' : prev));
+        } else {
+          if (syncResult.status === 'pending_approval') {
+            setAuthBannerMessage(
+              'Akun Anda sudah terverifikasi, namun masih menunggu persetujuan (approval) Super Admin Sarpras.'
+            );
+          } else if (syncResult.status === 'inactive') {
+            setAuthBannerMessage(
+              'Akses ditolak: akun Anda sedang dinonaktifkan atau ditolak oleh Super Admin Sarpras.'
+            );
+          } else {
+            setAuthBannerMessage(
+              'Profil akun tidak ditemukan di direktori staf Firestore. Hubungi Super Admin Sarpras atau gunakan tab "Daftar Akun".'
+            );
+          }
+          setCurrentUser(null);
+          setCurrentRole('Pemohon');
+          setVehicles([]);
+          setBookings([]);
+          setNotifications([]);
+          setNotificationsLoaded(false);
+          setEmailLogs([]);
+          await logoutFirebaseSession().catch(console.error);
+          setFirebaseUser(null);
+          setCurrentTab('login');
+        }
+      } catch (err) {
+        console.error('Error syncing verified profile:', err);
+        setCurrentUser(null);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.toLowerCase().includes('quota exceeded') || msg.includes('resource-exhausted')) {
+          setAuthBannerMessage('Kuota harian Firestore sedang penuh. Silakan coba lagi setelah reset kuota harian.');
+        } else {
+          setAuthBannerMessage('Gagal memverifikasi profil pengguna di Firestore. Periksa koneksi internet Anda lalu coba lagi.');
+        }
+        await logoutFirebaseSession().catch(console.error);
+        setFirebaseUser(null);
+      } finally {
+        if (active) {
+          setAuthReady(true);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribeAuth();
+    };
+  }, []);
+
+  // Sync currentRole with currentUser's role when it changes
+  useEffect(() => {
+    if (currentUser) {
+      setCurrentRole(currentUser.role);
+      localStorage.setItem('scb_active_user', JSON.stringify(currentUser));
+    }
+  }, [currentUser]);
+
+  // Auth-gated Private Firestore Subscriptions (ONLY active when user exists and emailVerified === true)
+  useEffect(() => {
+    if (!isVerifiedActiveSession) {
+      setVehicles([]);
+      setBookings([]);
+      setNotifications([]);
+      setNotificationsLoaded(false);
+      return;
+    }
+
     let active = true;
     let unsubVehicles: (() => void) | null = null;
     let unsubBookings: (() => void) | null = null;
@@ -107,64 +262,56 @@ export default function App() {
       if (unsubBookings) unsubBookings();
       if (unsubNotifs) unsubNotifs();
     };
-  }, []);
+  }, [isVerifiedActiveSession]);
 
-  // User session state
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('scb_active_user');
-    if (saved) {
-      try { 
-        const parsed = JSON.parse(saved);
-        if (parsed && (parsed.role === 'Admin' || parsed.role === 'Super Admin')) {
-          parsed.role = 'Super Admin';
-        }
-        return parsed;
-      } catch (e) { console.error(e); }
-    }
-    return null;
-  });
-
-  // Role management state -> Default to Pemohon/Pegawai but allows direct switching to Admin in sidebar
-  const [currentRole, setCurrentRole] = useState<AppRole>(() => {
-    const saved = localStorage.getItem('scb_role');
-    if (saved === 'Admin' || saved === 'Super Admin') {
-      return 'Super Admin';
-    }
-    return (saved as AppRole) || 'Pemohon';
-  });
-
-  // Sync currentRole with currentUser's role when it changes
+  // Role- & tab-scoped lazy subscription for email logs (only reads Firestore when tab 'notifikasi-email' is opened)
   useEffect(() => {
-    if (currentUser) {
-      setCurrentRole(currentUser.role);
-    }
-  }, [currentUser]);
-
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
-
-  // Role-scoped subscription for email logs (only Operator & Super Admin need email outbox logs)
-  useEffect(() => {
-    if (currentRole !== 'Super Admin' && currentRole !== 'Operator') {
-      setEmailLogs([]);
+    if (
+      !isVerifiedActiveSession ||
+      currentTab !== 'notifikasi-email' ||
+      (currentUser?.role !== 'Super Admin' && currentUser?.role !== 'Operator')
+    ) {
       return;
     }
     const unsub = subscribeEmailLogs((data) => {
       setEmailLogs(data);
     });
     return () => unsub();
-  }, [currentRole]);
+  }, [isVerifiedActiveSession, currentTab, currentUser?.role]);
 
-  // Auth-scoped subscription for email notification settings
+  // Cached email settings read once per TTL window; real-time listener only when editing in 'notifikasi-email' tab
   useEffect(() => {
-    if (!currentUser) return;
-    const unsub = subscribeEmailSettings((data) => {
-      setEmailSettings(data);
-    });
-    return () => unsub();
-  }, [currentUser]);
+    if (!isVerifiedActiveSession) return;
+    let active = true;
+
+    if (currentTab === 'notifikasi-email' && (currentUser?.role === 'Super Admin' || currentUser?.role === 'Operator')) {
+      const unsub = subscribeEmailSettings((data) => {
+        if (active) setEmailSettings(data);
+      });
+      return () => {
+        active = false;
+        unsub();
+      };
+    }
+
+    getEmailSettingsCached().then((data) => {
+      if (active) setEmailSettings(data);
+    }).catch(console.error);
+
+    return () => {
+      active = false;
+    };
+  }, [isVerifiedActiveSession, currentTab, currentUser?.role]);
 
   // Redirect to safe tab if role or auth changes while on a restricted tab
   useEffect(() => {
+    if (!currentUser) {
+      if (currentTab !== 'dashboard' && currentTab !== 'login' && currentTab !== 'pengajuan') {
+        setCurrentTab('dashboard');
+      }
+      return;
+    }
+
     if (currentTab === 'pengguna' && currentRole !== 'Super Admin') {
       setCurrentTab('dashboard');
     } else if (
@@ -172,8 +319,6 @@ export default function App() {
       currentRole !== 'Super Admin' &&
       currentRole !== 'Operator'
     ) {
-      setCurrentTab('dashboard');
-    } else if (currentTab === 'riwayat' && !currentUser) {
       setCurrentTab('dashboard');
     }
   }, [currentTab, currentRole, currentUser]);
@@ -193,9 +338,9 @@ export default function App() {
     }
   }, [isDarkMode]);
 
-  // H-1 booking reminder trigger (waits for notificationsLoaded to avoid duplicate startup writes)
+  // H-1 booking reminder trigger (gated on verified session & notificationsLoaded)
   useEffect(() => {
-    if (!notificationsLoaded || bookings.length === 0) return;
+    if (!isVerifiedActiveSession || !notificationsLoaded || bookings.length === 0) return;
 
     const getTomorrowStr = () => {
       const d = new Date();
@@ -293,7 +438,9 @@ export default function App() {
     const fullBooking: Booking = {
       ...newBooking,
       id: generatedId,
-      created_at: new Date().toISOString()
+      created_at: new Date().toISOString(),
+      ...(firebaseUser?.uid ? { created_by_uid: firebaseUser.uid } : {}),
+      ...(currentUser?.email ? { created_by_email: currentUser.email.toLowerCase() } : {}),
     };
 
     try {
@@ -335,10 +482,12 @@ export default function App() {
     }
   };
 
-  // Update administrative booking status
+  // Update administrative booking status (partial field update + no-op guard)
   const handleUpdateBookingStatus = (bookingId: string, newStatus: BookingStatus) => {
     const b = bookings.find(item => item.id === bookingId);
     if (b) {
+      if (b.status === newStatus) return;
+
       const titleText = `Status Pengajuan Diperbarui`;
       const v = vehicles.find(car => car.id === b.kendaraan_id);
       
@@ -357,7 +506,7 @@ export default function App() {
       }
 
       pushNotification(titleText, messageText, notifType);
-      addOrUpdateBooking({ ...b, status: newStatus }).catch(console.error);
+      updateBookingFields(b.id, { status: newStatus }).catch(console.error);
 
       // Dispatch automated email notification for status change
       if (emailSettings.notifyStatusChange) {
@@ -391,7 +540,7 @@ export default function App() {
     }
   };
 
-  // Shift/reschedule booking timeline
+  // Shift/reschedule booking timeline (partial field update + no-op guard)
   const handleUpdateBookingTime = async (
     bookingId: string, 
     tanggalMulai: string, 
@@ -401,15 +550,21 @@ export default function App() {
   ): Promise<{ success: boolean; message: string }> => {
     const b = bookings.find(item => item.id === bookingId);
     if (b) {
-      const updated = {
-        ...b,
-        tanggal_mulai: tanggalMulai,
-        jam_mulai: jamMulai,
-        tanggal_selesai: tanggalSelesai,
-        jam_selesai: jamSelesai
-      };
+      if (
+        b.tanggal_mulai === tanggalMulai &&
+        b.jam_mulai === jamMulai &&
+        b.tanggal_selesai === tanggalSelesai &&
+        b.jam_selesai === jamSelesai
+      ) {
+        return { success: true, message: 'Tidak ada perubahan jadwal.' };
+      }
       try {
-        await addOrUpdateBooking(updated);
+        await updateBookingFields(b.id, {
+          tanggal_mulai: tanggalMulai,
+          jam_mulai: jamMulai,
+          tanggal_selesai: tanggalSelesai,
+          jam_selesai: jamSelesai,
+        });
         pushNotification(
           'Jadwal Penyesuaian Sukses',
           `Jadwal untuk kegiatan "${b.kegiatan}" disesuaikan ke tanggal ${tanggalMulai} pukul ${jamMulai} WIB.`,
@@ -503,26 +658,34 @@ export default function App() {
 
   const handleLoginSuccess = (user: UserProfile) => {
     setCurrentUser(user);
+    setUnverifiedUser(null);
+    setAuthBannerMessage('');
     localStorage.setItem('scb_active_user', JSON.stringify(user));
     setCurrentRole(user.role);
     setCurrentTab('dashboard');
-    pushNotification(
-      'Masuk Berhasil',
-      `Selamat datang, ${user.nama} (${user.jabatan}).`,
-      'success'
-    );
+
+    const notifyKey = user.uid || user.email;
+    lastNotifiedUidRef.current = notifyKey;
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('scb_active_user');
+  const handleLogout = async () => {
+    try {
+      await logoutFirebaseSession();
+    } catch (err) {
+      console.error('Error signing out:', err);
+      clearAuthLocalCache();
+    }
+    setFirebaseUser(null);
+    setUnverifiedUser(null);
     setCurrentUser(null);
     setCurrentRole('Pemohon');
+    setVehicles([]);
+    setBookings([]);
+    setNotifications([]);
+    setNotificationsLoaded(false);
+    setEmailLogs([]);
+    lastNotifiedUidRef.current = null;
     setCurrentTab('dashboard');
-    pushNotification(
-      'Keluar Akun',
-      'Anda telah keluar dari akun Anda. Sesi Anda kini telah berakhir.',
-      'info'
-    );
   };
 
 
@@ -556,7 +719,7 @@ export default function App() {
       />
 
       {/* Main Content Workspace viewport */}
-      <main className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
+      <main className="flex-1 min-w-0 flex flex-col min-h-screen overflow-x-hidden">
         {mapsQuotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
             <span>
@@ -575,32 +738,32 @@ export default function App() {
         )}
         
         {/* Desktop Top Nav Header */}
-        <header className="hidden lg:flex items-center justify-between h-20 bg-white dark:bg-neutral-900 px-8 border-b border-neutral-150 dark:border-neutral-800 shrink-0 select-none transition-colors duration-200">
-          <div>
+        <header className="hidden lg:flex items-center justify-between h-20 bg-white dark:bg-neutral-900 px-8 border-b border-neutral-200 dark:border-neutral-800 shrink-0 select-none transition-colors duration-200 gap-4">
+          <div className="min-w-0">
             <h1 className="text-xl font-black text-neutral-800 dark:text-neutral-100 tracking-tight flex items-center gap-2">
-              <span className="w-1.5 h-6 bg-[#0F8A5F] rounded-full inline-block" />
-              SCB-GO <span className="text-xs text-[#0F8A5F] dark:text-[#E7F3EF] bg-green-50 dark:bg-[#0F8A5F]/25 px-2 py-0.5 rounded-full font-extrabold tracking-normal">Sekolah Cendekia BAZNAS</span>
+              <span className="w-1.5 h-6 bg-[#0F8A5F] rounded-full inline-block shrink-0" />
+              SCB-GO <span className="text-xs text-[#0F8A5F] dark:text-[#E7F3EF] bg-green-50 dark:bg-[#0F8A5F]/25 px-2 py-0.5 rounded-full font-extrabold tracking-normal truncate">Sekolah Cendekia BAZNAS</span>
             </h1>
-            <p className="text-xs text-neutral-400 dark:text-neutral-500 font-medium">Sistem Pembeda & Manajemen Peminjaman Operasional Sekolah anti Bentrok</p>
+            <p className="text-xs text-neutral-400 dark:text-neutral-500 font-medium truncate">Sistem Pembeda & Manajemen Peminjaman Operasional Sekolah anti Bentrok</p>
           </div>
 
           {/* User profile, Dark Mode toggle, & Role status widget */}
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 xl:gap-6 shrink-0">
             
             {/* Dark Mode Toggle Button */}
             <button
               type="button"
               onClick={() => setIsDarkMode(!isDarkMode)}
-              className="p-2.5 bg-gray-100 dark:bg-neutral-800 hover:bg-gray-200 dark:hover:bg-neutral-700 text-gray-650 dark:text-neutral-300 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95 flex items-center justify-center border border-gray-200 dark:border-neutral-700"
+              className="p-2.5 bg-gray-100 dark:bg-neutral-800 hover:bg-gray-200 dark:hover:bg-neutral-700 text-gray-600 dark:text-neutral-300 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95 flex items-center justify-center border border-gray-200 dark:border-neutral-700"
               title={isDarkMode ? "Aktifkan Mode Terang" : "Aktifkan Mode Gelap"}
               id="btn-toggle-dark-mode-desktop"
             >
               {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-gray-600" />}
             </button>
 
-            <div className="text-right">
-              <p className="text-xs font-bold text-neutral-700 dark:text-neutral-200">{activeUser.nama}</p>
-              <p className="text-[10px] text-neutral-450 dark:text-neutral-400 font-semibold">{activeUser.email} ({activeUser.jabatan})</p>
+            <div className="text-right min-w-0 max-w-[220px]">
+              <p className="text-xs font-bold text-neutral-700 dark:text-neutral-200 truncate">{activeUser.nama}</p>
+              <p className="text-[10px] text-neutral-400 dark:text-neutral-400 font-semibold truncate">{activeUser.email} ({activeUser.jabatan})</p>
             </div>
             
             <div className="h-10 w-10 rounded-full bg-gradient-to-tr from-[#0F8A5F] to-emerald-400 text-white flex items-center justify-center font-bold shadow-md shrink-0">
@@ -609,10 +772,8 @@ export default function App() {
           </div>
         </header>
 
-
-
         {/* Dynamic Inner Tab Router */}
-        <div className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-8">
+        <div className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full min-w-0 mx-auto space-y-6 sm:space-y-8">
           
           {currentTab === 'login' && (
             <div className="space-y-4 animate-in fade-in duration-150">
@@ -620,6 +781,9 @@ export default function App() {
                 onLoginSuccess={handleLoginSuccess} 
                 currentUser={currentUser}
                 onLogout={handleLogout}
+                unverifiedUser={unverifiedUser}
+                authBannerMessage={authBannerMessage}
+                onClearAuthBanner={() => setAuthBannerMessage('')}
               />
             </div>
           )}
@@ -637,11 +801,13 @@ export default function App() {
                 currentUser={currentUser}
               />
               
-              {/* Embed Calendar directly in Dashboard so users get both the statistical insight and real-time calendaring immediately */}
-              <CalendarView 
-                bookings={bookings} 
-                vehicles={vehicles} 
-              />
+              {/* Embed Calendar directly in Dashboard only for verified authenticated sessions */}
+              {currentUser && (
+                <CalendarView 
+                  bookings={bookings} 
+                  vehicles={vehicles} 
+                />
+              )}
             </div>
           )}
 
@@ -656,8 +822,8 @@ export default function App() {
                   currentUser={currentUser}
                 />
               ) : (
-                <div className="max-w-md mx-auto bg-white dark:bg-neutral-900 rounded-2xl border border-gray-200 dark:border-neutral-800 shadow-xl p-8 text-center space-y-6">
-                  <div className="w-16 h-16 bg-red-50 dark:bg-red-950/20 text-red-650 dark:text-red-400 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                <div className="max-w-md mx-auto bg-white dark:bg-neutral-900 rounded-2xl border border-gray-200 dark:border-neutral-800 shadow-xl p-6 sm:p-8 text-center space-y-6">
+                  <div className="w-16 h-16 bg-red-50 dark:bg-red-950/20 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto shadow-inner">
                     <ShieldAlert className="w-8 h-8" />
                   </div>
                   <div className="space-y-2">
@@ -670,7 +836,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCurrentTab('login')}
-                      className="flex-1 py-3 bg-scb-green hover:bg-emerald-750 active:scale-[98%] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                      className="flex-1 py-3 bg-scb-green hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
                     >
                       <UserCheck className="w-4 h-4" />
                       <span>Masuk / Daftar Akun</span>
@@ -678,7 +844,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCurrentTab('dashboard')}
-                      className="flex-1 py-3 bg-gray-100 hover:bg-gray-250 dark:bg-neutral-800 dark:hover:bg-neutral-750 text-gray-700 dark:text-neutral-300 text-xs font-bold rounded-xl border border-gray-250 dark:border-neutral-750 transition-all cursor-pointer"
+                      className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-gray-700 dark:text-neutral-300 text-xs font-bold rounded-xl border border-gray-200 dark:border-neutral-700 transition-all cursor-pointer"
                     >
                       Kembali ke Dashboard
                     </button>
@@ -727,7 +893,10 @@ export default function App() {
               <EmailNotificationManager 
                 emailLogs={emailLogs}
                 emailSettings={emailSettings}
-                onSaveSettings={saveEmailSettingsDoc}
+                onSaveSettings={(settings) => {
+                  setEmailSettings(settings);
+                  saveEmailSettingsDoc(settings).catch(console.error);
+                }}
                 onDeleteLog={deleteEmailLogDoc}
                 currentUser={currentUser}
                 currentRole={currentRole}
@@ -751,18 +920,33 @@ export default function App() {
     </div>
   );
 
+  const renderedTree = !authReady ? (
+    <div className="min-h-screen bg-[#F3F4F6] dark:bg-neutral-950 flex items-center justify-center p-6 font-sans">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-[#0F8A5F] text-white font-black text-xl flex items-center justify-center shadow-md animate-pulse">
+          SC
+        </div>
+        <p className="text-xs font-bold text-neutral-600 dark:text-neutral-300">
+          Memeriksa sesi autentikasi SCB-GO...
+        </p>
+      </div>
+    </div>
+  ) : contentTree;
+
   if (GOOGLE_MAPS_API_KEY) {
     return (
-      <APIProvider
-        apiKey={GOOGLE_MAPS_API_KEY}
-        libraries={['places', 'marker', 'routes']}
-        language="id"
-        region="ID"
-      >
-        {contentTree}
-      </APIProvider>
+      <ErrorBoundary>
+        <APIProvider
+          apiKey={GOOGLE_MAPS_API_KEY}
+          libraries={['places', 'marker', 'routes']}
+          language="id"
+          region="ID"
+        >
+          {renderedTree}
+        </APIProvider>
+      </ErrorBoundary>
     );
   }
 
-  return contentTree;
+  return <ErrorBoundary>{renderedTree}</ErrorBoundary>;
 }

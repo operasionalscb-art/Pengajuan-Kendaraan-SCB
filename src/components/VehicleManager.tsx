@@ -146,7 +146,7 @@ export default function VehicleManager({
       case 'Dalam Perbaikan':
         return <Wrench className="w-3.5 h-3.5 text-yellow-600" />;
       case 'Nonaktif':
-        return <Ban className="w-3.5 h-3.5 text-red-650" />;
+        return <Ban className="w-3.5 h-3.5 text-red-600" />;
     }
   };
 
@@ -164,8 +164,8 @@ export default function VehicleManager({
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-neutral-850 dark:text-neutral-100">Daftar Inventaris Kendaraan</h2>
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-neutral-800 dark:text-neutral-100">Daftar Inventaris Kendaraan</h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Kelola data seluruh armada transportasi operasional Sekolah Cendekia BAZNAS (SCB) di sini.</p>
         </div>
 
@@ -173,7 +173,7 @@ export default function VehicleManager({
           <button
             type="button"
             onClick={() => { resetForm(); setIsAdding(true); }}
-            className="self-start sm:self-center flex items-center justify-center gap-2 py-2 px-4 bg-[#0F8A5F] hover:bg-[#0a6344] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
+            className="self-start sm:self-center shrink-0 flex items-center justify-center gap-2 py-2 px-4 bg-[#0F8A5F] hover:bg-[#0a6344] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Tambah Armada Baru
           </button>
@@ -182,22 +182,22 @@ export default function VehicleManager({
 
       {successInfo && (
         <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30 text-emerald-800 dark:text-emerald-400 rounded-xl text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-650" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{successInfo}</span>
         </div>
       )}
 
       {/* FORM: Add Vehicle Form */}
       {isAdding && (
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-150 dark:border-neutral-800 p-6 shadow-sm max-w-xl">
-          <div className="flex items-center justify-between border-b dark:border-neutral-800 pb-3 mb-4">
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 shadow-sm max-w-xl">
+          <div className="flex items-center justify-between gap-2 border-b dark:border-neutral-800 pb-3 mb-4">
             <h3 className="font-extrabold text-sm text-[#0F8A5F] dark:text-emerald-400 flex items-center gap-2">
-              <Car className="w-4 h-4" /> Registrasi Kendaraan Baru
+              <Car className="w-4 h-4 shrink-0" /> Registrasi Kendaraan Baru
             </h3>
             <button
               type="button"
               onClick={() => { setIsAdding(false); resetForm(); }}
-              className="text-xs font-bold text-neutral-450 dark:text-neutral-500 hover:text-red-500 cursor-pointer"
+              className="text-xs font-bold text-neutral-500 dark:text-neutral-400 hover:text-red-500 cursor-pointer shrink-0"
             >
               Batal
             </button>
@@ -205,7 +205,7 @@ export default function VehicleManager({
 
           {formError && (
             <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 text-red-800 dark:text-red-400 rounded-xl text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4" />
+              <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{formError}</span>
             </div>
           )}
@@ -218,11 +218,11 @@ export default function VehicleManager({
                 placeholder="Contoh: Toyota Hiace Commuter"
                 value={namaKendaraan}
                 onChange={(e) => setNamaKendaraan(e.target.value)}
-                className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-250 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
+                className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-neutral-500 dark:text-neutral-400">Nomor Polisi (Plat No.)</label>
                 <input
@@ -230,7 +230,7 @@ export default function VehicleManager({
                   placeholder="Contoh: B 7891 SCB"
                   value={nomorPolisi}
                   onChange={(e) => setNomorPolisi(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-250 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
+                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
                 />
               </div>
 
@@ -241,18 +241,18 @@ export default function VehicleManager({
                   min={1}
                   value={kapasitas}
                   onChange={(e) => setKapasitas(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-250 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
+                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-neutral-500 dark:text-neutral-400">Kategori Jenis Kendaraan</label>
                 <select
                   value={jenis}
                   onChange={(e) => setJenis(e.target.value as VehicleType)}
-                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-250 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
+                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
                 >
                   <option value="Mobil Operasional">Mobil Operasional</option>
                   <option value="Minibus">Minibus</option>
@@ -267,7 +267,7 @@ export default function VehicleManager({
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as VehicleStatus)}
-                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-250 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
+                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg outline-none font-medium text-neutral-800 dark:text-neutral-100"
                 >
                   <option value="Tersedia">Tersedia</option>
                   <option value="Dalam Perbaikan">Dalam Perbaikan</option>
@@ -280,13 +280,13 @@ export default function VehicleManager({
               <button
                 type="button"
                 onClick={() => { setIsAdding(false); resetForm(); }}
-                className="px-4 py-2 bg-neutral-100 dark:bg-neutral-850 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg font-bold text-neutral-500 dark:text-neutral-400 text-xs transition border border-neutral-200 dark:border-neutral-750"
+                className="px-4 py-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-lg font-bold text-neutral-600 dark:text-neutral-300 text-xs transition border border-neutral-200 dark:border-neutral-700 cursor-pointer"
               >
                 Kembali
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 bg-[#0F8A5F] hover:bg-[#0a6344] text-white rounded-lg font-bold text-xs"
+                className="px-4 py-2 bg-[#0F8A5F] hover:bg-[#0a6344] text-white rounded-lg font-bold text-xs cursor-pointer"
               >
                 Tambahkan
               </button>
@@ -302,13 +302,13 @@ export default function VehicleManager({
 
           if (isCurrentlyEditing) {
             return (
-              <div key={v.id} className="bg-white dark:bg-neutral-900 rounded-2xl border-2 border-[#0F8A5F]/50 p-5 shadow-sm space-y-4">
-                <div className="flex justify-between items-center pb-2 border-b dark:border-neutral-800">
-                  <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500 font-bold">ARMADA: {v.id}</span>
+              <div key={v.id} className="bg-white dark:bg-neutral-900 rounded-2xl border-2 border-[#0F8A5F]/50 p-4 sm:p-5 shadow-sm space-y-4">
+                <div className="flex justify-between items-center gap-2 pb-2 border-b dark:border-neutral-800">
+                  <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500 font-bold truncate">ARMADA: {v.id}</span>
                   <button 
                     type="button" 
                     onClick={() => setEditingId(null)} 
-                    className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded text-neutral-400 dark:text-neutral-500"
+                    className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded text-neutral-400 dark:text-neutral-500 shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -335,7 +335,7 @@ export default function VehicleManager({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <label className="text-neutral-400 dark:text-neutral-500">Kapasitas</label>
                       <input
@@ -352,7 +352,7 @@ export default function VehicleManager({
                       <select
                         value={jenis}
                         onChange={(e) => setJenis(e.target.value as VehicleType)}
-                        className="w-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-1 py-1 rounded text-xs leading-5 text-neutral-800 dark:text-neutral-100"
+                        className="w-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-2 py-1.5 rounded-lg text-xs text-neutral-800 dark:text-neutral-100"
                       >
                         <option value="Mobil Operasional">Mobil Operasional</option>
                         <option value="Minibus">Minibus</option>
@@ -368,7 +368,7 @@ export default function VehicleManager({
                     <select
                       value={status}
                       onChange={(e) => setStatus(e.target.value as VehicleStatus)}
-                      className="w-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-1 py-1 rounded text-xs leading-5 text-neutral-800 dark:text-neutral-100"
+                      className="w-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-2 py-1.5 rounded-lg text-xs text-neutral-800 dark:text-neutral-100"
                     >
                       <option value="Tersedia">Tersedia</option>
                       <option value="Dalam Perbaikan">Dalam Perbaikan</option>
@@ -376,17 +376,17 @@ export default function VehicleManager({
                     </select>
                   </div>
 
-                  <div className="pt-2 flex justify-end gap-1">
+                  <div className="pt-2 flex justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="px-2.5 py-1 bg-neutral-100 dark:bg-neutral-850 text-neutral-500 dark:text-neutral-400 rounded text-[10px] border border-neutral-200 dark:border-neutral-750"
+                      className="px-3 py-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 rounded-lg text-[11px] border border-neutral-200 dark:border-neutral-700 cursor-pointer"
                     >
                       Batal
                     </button>
                     <button
                       type="submit"
-                      className="px-3 py-1 bg-[#0F8A5F] text-white rounded text-[10px]"
+                      className="px-3.5 py-1.5 bg-[#0F8A5F] hover:bg-[#0a6344] text-white rounded-lg text-[11px] cursor-pointer"
                     >
                       Simpan
                     </button>
@@ -399,24 +399,24 @@ export default function VehicleManager({
           return (
             <div 
               key={v.id} 
-              className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-150 dark:border-neutral-800 p-5 shadow-xs flex flex-col justify-between hover:shadow-md dark:hover:shadow-lg dark:hover:shadow-neutral-950 transition duration-200"
+              className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 sm:p-5 shadow-xs flex flex-col justify-between hover:shadow-md dark:hover:shadow-lg dark:hover:shadow-neutral-950 transition duration-200"
             >
               {/* Header card info */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-mono font-bold tracking-wider">{v.id}</span>
-                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold py-0.5 px-2 rounded-full border ${statusClasses(v.status)}`}>
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-mono font-bold tracking-wider truncate">{v.id}</span>
+                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold py-0.5 px-2 rounded-full border shrink-0 ${statusClasses(v.status)}`}>
                     {statusIcons(v.status)}
                     <span>{v.status}</span>
                   </span>
                 </div>
                 
-                <h4 className="font-extrabold text-base text-neutral-850 dark:text-neutral-100 mt-2 tracking-tight block">{v.nama_kendaraan}</h4>
+                <h4 className="font-extrabold text-base text-neutral-800 dark:text-neutral-100 mt-2 tracking-tight block break-words">{v.nama_kendaraan}</h4>
                 <p className="text-xs font-mono font-medium text-neutral-400 dark:text-neutral-500">{v.nomor_polisi}</p>
               </div>
 
               {/* Specs parameters lists */}
-              <div className="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-neutral-500 dark:text-neutral-400 text-xs font-bold">
+              <div className="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-neutral-500 dark:text-neutral-400 text-xs font-bold">
                 <span className="bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 px-2.5 py-0.5 rounded text-[10px] font-extrabold tracking-tight">
                   {v.jenis}
                 </span>
@@ -432,7 +432,7 @@ export default function VehicleManager({
                 <button
                   type="button"
                   onClick={() => handleStartEdit(v)}
-                  className="p-1.5 bg-neutral-50 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-750 rounded-lg text-neutral-600 dark:text-neutral-300 font-bold transition inline-flex items-center gap-1 cursor-pointer border border-neutral-200 dark:border-neutral-700"
+                  className="p-1.5 bg-neutral-50 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg text-neutral-600 dark:text-neutral-300 font-bold transition inline-flex items-center gap-1 cursor-pointer border border-neutral-200 dark:border-neutral-700"
                   title="Ubah Rincian"
                 >
                   <Edit2 className="w-3.5 h-3.5" /> Ubah
@@ -441,7 +441,7 @@ export default function VehicleManager({
                 <button
                   type="button"
                   onClick={() => onDeleteVehicle(v.id)}
-                  className="p-1.5 bg-red-50 text-red-650 hover:bg-red-100 dark:bg-red-950/20 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition inline-flex items-center cursor-pointer"
+                  className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/20 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition inline-flex items-center cursor-pointer"
                   title="Hapus Kendaraan"
                 >
                   <Trash2 className="w-4 h-4" />

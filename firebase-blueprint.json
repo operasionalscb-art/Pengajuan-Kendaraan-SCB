@@ -31,7 +31,9 @@
         "daftar_penumpang": "array (string)",
         "keterangan_tambahan": "string (optional)",
         "status": "string",
-        "created_at": "string"
+        "created_at": "string",
+        "created_by_uid": "string (optional)",
+        "created_by_email": "string (optional)"
       }
     },
     "notifications": {
@@ -48,13 +50,35 @@
     "users": {
       "description": "Daftar profil pengguna / akun terdaftar",
       "fields": {
+        "uid": "string (optional)",
         "email": "string",
         "nama": "string",
         "jabatan": "string",
         "role": "string",
-        "password": "string (optional)",
+        "password": "string (optional legacy)",
         "status": "string (optional)",
-        "permissions": "array (string, optional)"
+        "isActive": "boolean (optional)",
+        "permissions": "array (string, optional)",
+        "updatedAt": "string (optional)"
+      }
+    },
+    "staff_roles": {
+      "description": "Sumber kebenaran role dan status aktif staf berdasarkan emailKey",
+      "fields": {
+        "email": "string",
+        "role": "string",
+        "isActive": "boolean",
+        "status": "string (optional)",
+        "uid": "string (optional)",
+        "updatedAt": "string (optional)"
+      }
+    },
+    "admins": {
+      "description": "Penanda UID Superadmin yang terverifikasi",
+      "fields": {
+        "uid": "string",
+        "email": "string",
+        "createdAt": "string"
       }
     },
     "email_logs": {

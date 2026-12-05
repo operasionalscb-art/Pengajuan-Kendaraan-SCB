@@ -304,9 +304,9 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
-      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-6">
+      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-6">
         <div className="border-b border-neutral-100 dark:border-neutral-800 pb-4 mb-6">
-          <h2 className="text-xl font-bold text-neutral-800 dark:text-neutral-100">Form Pengajuan Peminjaman Kendaraan</h2>
+          <h2 className="text-lg sm:text-xl font-bold text-neutral-800 dark:text-neutral-100">Form Pengajuan Peminjaman Kendaraan</h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Lengkapi rincian berikut untuk mendaftarkan jadwal peminjaman kendaraan operasional Sekolah Cendekia BAZNAS (SCB).</p>
         </div>
 
@@ -314,14 +314,14 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
         {successMsg && (
           <div className="mb-6 p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30 rounded-xl flex items-start gap-3 text-emerald-800 dark:text-emerald-300 text-sm font-semibold">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <span>{successMsg}</span>
+            <span className="min-w-0 break-words">{successMsg}</span>
           </div>
         )}
 
         {generalError && (
           <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-xl flex items-start gap-3 text-red-800 dark:text-red-400 text-sm font-bold">
-            <AlertTriangle className="w-5 h-5 text-red-650 dark:text-red-400 shrink-0 mt-0.5" />
-            <span>{generalError}</span>
+            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{generalError}</span>
           </div>
         )}
 
@@ -357,61 +357,61 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
                   </select>
                 </div>
                 {activeVehicle && (
-                  <p className="text-[11px] text-neutral-500 dark:text-neutral-450 font-medium">
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400 font-medium">
                     Jenis: <span className="font-bold text-neutral-700 dark:text-neutral-300">{activeVehicle.jenis}</span> • Kapasitas: <span className="font-bold text-neutral-700 dark:text-neutral-300">{activeVehicle.kapasitas} orang</span>
                   </p>
                 )}
               </div>
 
               {/* Tanggal & Jam Mulai */}
-              <div className="bg-neutral-50/50 dark:bg-neutral-850 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 space-y-3">
+              <div className="bg-neutral-50/50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 space-y-3 min-w-0">
                 <p className="text-xs font-bold text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-neutral-400" /> Keberangkatan (Mulai)
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold block">Tanggal <span className="text-red-500">*</span></label>
                     <input
                       type="date"
                       value={tanggalMulai}
                       onChange={(e) => setTanggalMulai(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
+                      className="w-full min-w-0 px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold block">Jam Keberangkatan <span className="text-red-500">*</span></label>
                     <input
                       type="time"
                       value={jamMulai}
                       onChange={(e) => setJamMulai(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
+                      className="w-full min-w-0 px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Tanggal & Jam Selesai */}
-              <div className="bg-neutral-50/50 dark:bg-neutral-850 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 space-y-3">
+              <div className="bg-neutral-50/50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 space-y-3 min-w-0">
                 <p className="text-xs font-bold text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-neutral-400" /> Kepulangan (Selesai)
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold block">Tanggal <span className="text-red-500">*</span></label>
                     <input
                       type="date"
                       value={tanggalSelesai}
                       onChange={(e) => setTanggalSelesai(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
+                      className="w-full min-w-0 px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold block">Jam Kepulangan <span className="text-red-500">*</span></label>
                     <input
                       type="time"
                       value={jamSelesai}
                       onChange={(e) => setJamSelesai(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
+                      className="w-full min-w-0 px-2.5 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs outline-none focus:border-[#0F8A5F] text-neutral-800 dark:text-neutral-100"
                     />
                   </div>
                 </div>
@@ -420,9 +420,9 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
 
             {/* Warn real-time collision */}
             {conflictWarning && (
-              <div className="mt-3 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-xl text-xs text-red-900 dark:text-red-350 font-semibold flex items-start gap-2 animate-pulse">
-                <AlertTriangle className="w-4 h-4 text-red-650 dark:text-red-400 shrink-0 mt-0.5" />
-                <span>{conflictWarning} <strong className="text-red-700 dark:text-red-450 block mt-1">Jadwal kendaraan bentrok dengan peminjaman lain. Silakan pilih kendaraan atau waktu yang berbeda.</strong></span>
+              <div className="mt-3 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-xl text-xs text-red-900 dark:text-red-300 font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                <span className="min-w-0 break-words">{conflictWarning} <strong className="text-red-700 dark:text-red-400 block mt-1">Jadwal kendaraan bentrok dengan peminjaman lain. Silakan pilih kendaraan atau waktu yang berbeda.</strong></span>
               </div>
             )}
           </div>
@@ -580,26 +580,26 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
 
           {/* SECTOR 3: Penumpang */}
           <div className="border-t border-neutral-100 dark:border-neutral-800 pt-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <span className="inline-flex items-center gap-1 bg-[#0F8A5F]/10 text-[#0F8A5F] dark:bg-[#0F8A5F]/20 dark:text-emerald-400 px-2.5 py-1 rounded-full text-xs font-extrabold">
                 <Users className="w-3.5 h-3.5" /> Bagian 3: Daftar Rincian Penumpang
               </span>
 
               {/* Passenger warning capacity count */}
               {activeVehicle && (
-                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase">
+                <span className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">
                   Maksimal Kapasitas: {activeVehicle.kapasitas} Orang
                 </span>
               )}
             </div>
 
             {/* Dynamic passenger counts input */}
-            <div className="bg-neutral-50 dark:bg-neutral-850 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="space-y-1">
+            <div className="bg-neutral-50 dark:bg-neutral-800/50 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="space-y-1 min-w-0">
                 <label className="text-xs font-bold text-neutral-700 dark:text-neutral-300 block">Jumlah Penumpang Bersama Sopir</label>
                 <p className="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">Batas maksimum disesuaikan dengan jenis kendaraan yang dipilih.</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <input
                   type="number"
                   min={1}
@@ -614,9 +614,9 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
 
             {/* Capacity Warning */}
             {capacityError && (
-              <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-xl text-xs text-red-900 dark:text-red-350 font-semibold flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-650 dark:text-red-400 shrink-0 mt-0.5" />
-                <span>{capacityError}</span>
+              <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-xl text-xs text-red-900 dark:text-red-300 font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                <span className="min-w-0 break-words">{capacityError}</span>
               </div>
             )}
 
@@ -624,9 +624,9 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
             <div className="space-y-2">
               <label className="text-xs font-bold text-neutral-700 dark:text-neutral-300 block mb-1">Rincian Nama-Nama Penumpang ({daftarPenumpang.length} Baris)</label>
               
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[180px] overflow-y-auto p-1 border border-neutral-150 dark:border-neutral-850 rounded-xl bg-neutral-50/50 dark:bg-neutral-900/50">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[180px] overflow-y-auto p-1 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50/50 dark:bg-neutral-900/50">
                 {daftarPenumpang.map((passenger, index) => (
-                  <div key={index} className="flex items-center gap-1 bg-white dark:bg-neutral-800 p-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 shadow-2xs">
+                  <div key={index} className="flex items-center gap-1 bg-white dark:bg-neutral-800 p-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 shadow-2xs min-w-0">
                     <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-700 w-5 h-5 rounded-full flex items-center justify-center shrink-0">
                       {index + 1}
                     </span>
@@ -635,12 +635,12 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
                       value={passenger}
                       onChange={(e) => handlePassengerNameChange(index, e.target.value)}
                       placeholder={`Nama Penumpang ${index + 1}`}
-                      className="flex-1 bg-transparent border-none outline-none text-xs text-neutral-700 dark:text-neutral-200 placeholder-neutral-300 dark:placeholder-neutral-500 font-semibold px-1 py-0.5"
+                      className="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-neutral-700 dark:text-neutral-200 placeholder-neutral-400 dark:placeholder-neutral-500 font-semibold px-1 py-0.5"
                     />
                     <button
                       type="button"
                       onClick={() => handleRemovePassengerRow(index)}
-                      className="p-1 text-neutral-350 hover:text-red-500 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-md transition duration-100 cursor-pointer"
+                      className="p-1 text-neutral-400 hover:text-red-500 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-md transition duration-100 cursor-pointer shrink-0"
                       title="Hapus baris"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -654,7 +654,7 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
                 type="button"
                 onClick={handleAddPassengerRow}
                 disabled={activeVehicle ? jumlahPenumpang >= activeVehicle.kapasitas : false}
-                className="mt-2 flex items-center justify-center gap-2 py-1.5 px-3 bg-[#0F8A5F]/5 dark:bg-[#0F8A5F]/15 text-[#0F8A5F] dark:text-emerald-400 hover:bg-[#0F8A5F]/10 dark:hover:bg-[#0F8A5F]/25 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs rounded-lg transition"
+                className="mt-2 flex items-center justify-center gap-2 py-1.5 px-3 bg-[#0F8A5F]/5 dark:bg-[#0F8A5F]/15 text-[#0F8A5F] dark:text-emerald-400 hover:bg-[#0F8A5F]/10 dark:hover:bg-[#0F8A5F]/25 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs rounded-lg transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" /> Tambah Penumpang (+1)
               </button>
@@ -662,12 +662,12 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
           </div>
 
           {/* Form Actions Footer buttons */}
-          <div className="border-t border-neutral-150 dark:border-neutral-800 pt-6 flex flex-col sm:flex-row items-center justify-end gap-3">
+          <div className="border-t border-neutral-200 dark:border-neutral-800 pt-6 flex flex-col sm:flex-row items-center justify-end gap-3">
             {/* Save as Draft */}
             <button
               type="button"
               onClick={() => handleSubmit('Draft')}
-              className="w-full sm:w-auto px-5 py-2.5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-750 text-neutral-750 dark:text-neutral-200 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 border border-neutral-200 dark:border-neutral-700"
+              className="w-full sm:w-auto px-5 py-2.5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 border border-neutral-200 dark:border-neutral-700"
             >
               Simpan ke Draft
             </button>
@@ -688,18 +688,18 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
       {/* SUCCESS OVERLAY POPUP NOTIFICATION */}
       <AnimatePresence>
         {showSuccessPopup && submittedBookingData && (
-          <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center z-[100] p-4">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ type: 'spring', duration: 0.4 }}
-              className="bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-100 dark:border-neutral-800 p-6 sm:p-8 max-w-md w-full overflow-hidden text-center space-y-6 relative"
+              className="bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-100 dark:border-neutral-800 p-5 sm:p-8 max-w-md w-full max-h-[90dvh] overflow-y-auto text-center space-y-5 relative"
             >
               <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-emerald-500/5 rounded-full blur-2xl -z-10" />
 
               <div className="flex flex-col items-center space-y-3">
-                <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/30 text-[#0F8A5F] dark:text-emerald-450 rounded-full flex items-center justify-center shadow-inner relative">
+                <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/30 text-[#0F8A5F] dark:text-emerald-400 rounded-full flex items-center justify-center shadow-inner relative">
                   <div className="absolute inset-0 bg-emerald-400/10 rounded-full animate-ping opacity-75" />
                   {submittedBookingData.status === 'Draft' ? (
                     <BookmarkCheck className="w-8 h-8 relative" />
@@ -708,7 +708,7 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
                   )}
                 </div>
                 <div>
-                  <h3 className="text-xl font-black text-neutral-800 dark:text-neutral-100 tracking-tight">
+                  <h3 className="text-lg sm:text-xl font-black text-neutral-800 dark:text-neutral-100 tracking-tight">
                     {submittedBookingData.status === 'Draft' ? 'Draft Berhasil Disimpan!' : 'Pengajuan Berhasil Terkirim!'}
                   </h3>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 font-medium">
@@ -719,44 +719,41 @@ export default function BookingForm({ vehicles, bookings, onSubmitBooking, onSuc
                 </div>
               </div>
 
-              <div className="bg-neutral-50 dark:bg-neutral-850 rounded-2xl border border-neutral-100 dark:border-neutral-800 p-4 text-left text-xs space-y-3 relative overflow-hidden">
-                <div className="absolute top-0 right-0 p-2">
-                  <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+              <div className="bg-neutral-50 dark:bg-neutral-800/60 rounded-2xl border border-neutral-100 dark:border-neutral-800 p-4 text-left text-xs space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider">Kegiatan</span>
+                  <span className={`shrink-0 text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
                     submittedBookingData.status === 'Draft' 
                       ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-300' 
-                      : 'bg-yellow-100 text-yellow-850 dark:bg-yellow-950/30 dark:text-yellow-400'
+                      : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-400'
                   }`}>
                     {submittedBookingData.status}
                   </span>
                 </div>
-
-                <div className="space-y-1">
-                  <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">Kegiatan</span>
-                  <p className="font-extrabold text-neutral-800 dark:text-neutral-200 line-clamp-2 leading-tight">{submittedBookingData.kegiatan}</p>
-                </div>
+                <p className="font-extrabold text-neutral-800 dark:text-neutral-200 leading-snug break-words -mt-1">{submittedBookingData.kegiatan}</p>
 
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 min-w-0">
                     <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">Kendaraan</span>
                     <p className="font-bold text-neutral-700 dark:text-neutral-300 truncate">{submittedBookingData.kendaraan}</p>
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 min-w-0">
                     <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">P. Jawab</span>
                     <p className="font-bold text-neutral-700 dark:text-neutral-300 truncate">{submittedBookingData.penanggungJawab}</p>
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-neutral-500 dark:text-neutral-400 font-bold text-[10px]">
+                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-neutral-500 dark:text-neutral-400 font-bold text-[10px]">
                   <span>{submittedBookingData.tanggal}</span>
                   <span>{submittedBookingData.jam}</span>
                 </div>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={handleClosePopup}
-                  className="w-full py-3 bg-[#0F8A5F] hover:bg-[#0a6344] text-white font-extrabold text-sm rounded-2xl transition duration-150 shadow-lg shadow-[#0F8A5F]/20 active:scale-98 cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full py-3 bg-[#0F8A5F] hover:bg-[#0a6344] text-white font-extrabold text-sm rounded-2xl transition duration-150 shadow-lg shadow-[#0F8A5F]/20 active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Check className="w-4 h-4" /> Oke, Selesai
                 </button>

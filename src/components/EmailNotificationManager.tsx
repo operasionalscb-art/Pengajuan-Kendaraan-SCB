@@ -158,9 +158,9 @@ export default function EmailNotificationManager({
   return (
     <div className="space-y-6 text-left">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-800 via-[#0F8A5F] to-emerald-900 text-white p-6 rounded-2xl shadow-lg relative overflow-hidden">
+      <div className="bg-gradient-to-r from-emerald-800 via-[#0F8A5F] to-emerald-900 text-white p-4 sm:p-6 rounded-2xl shadow-lg relative overflow-hidden">
         <div className="absolute right-0 top-0 opacity-10 translate-x-4 -translate-y-4 pointer-events-none">
-          <Mail className="w-64 h-64 text-white" />
+          <Mail className="w-40 h-40 sm:w-64 sm:h-64 text-white" />
         </div>
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -333,20 +333,20 @@ export default function EmailNotificationManager({
           </div>
 
           {/* Target Email Info Card */}
-          <div className="bg-emerald-50/80 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 p-4 rounded-2xl flex items-center justify-between gap-4">
-            <div className="space-y-0.5">
+          <div className="bg-emerald-50/80 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="space-y-0.5 min-w-0 w-full">
               <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                <Inbox className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <Inbox className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>Email Operator Aktif Penerima Notifikasi</span>
               </div>
-              <p className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 truncate">
+              <p className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 break-all sm:truncate">
                 {operatorEmailInput}
               </p>
             </div>
             <button
               type="button"
               onClick={() => handleOpenGmailCompose(operatorEmailInput.split(',')[0].trim(), '[SCB-GO] Pesan Internal Operator', 'Halo Operator Sarpras,\n\n')}
-              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold rounded-lg transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="self-start sm:self-center px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold rounded-lg transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               Buka Gmail
@@ -356,9 +356,9 @@ export default function EmailNotificationManager({
       </div>
 
       {/* Outbox Email Log Table */}
-      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-gray-100 dark:border-neutral-800 shadow-sm overflow-hidden space-y-4 p-5">
+      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-gray-100 dark:border-neutral-800 shadow-sm overflow-hidden space-y-4 p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h3 className="font-extrabold text-base text-gray-900 dark:text-neutral-100">
               Log Riwayat Email Notifikasi
             </h3>
@@ -367,16 +367,16 @@ export default function EmailNotificationManager({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {/* Search Input */}
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-none min-w-0">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari email, subjek, nama..."
-                className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-44 md:w-56"
+                className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-full sm:w-48 md:w-56"
               />
             </div>
 
@@ -396,10 +396,10 @@ export default function EmailNotificationManager({
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-neutral-850">
+        <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-neutral-800">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-gray-50 dark:bg-neutral-800 text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-neutral-850">
+              <tr className="bg-gray-50 dark:bg-neutral-800 text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-neutral-800">
                 <th className="py-3 px-4">Waktu Kirim</th>
                 <th className="py-3 px-4">Penerima</th>
                 <th className="py-3 px-4">Kategori Event</th>
@@ -408,7 +408,7 @@ export default function EmailNotificationManager({
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-neutral-850 text-xs">
+            <tbody className="divide-y divide-gray-100 dark:divide-neutral-800 text-xs">
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-gray-400 dark:text-neutral-500 font-medium">
@@ -417,7 +417,7 @@ export default function EmailNotificationManager({
                 </tr>
               ) : (
                 filteredLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-gray-50/70 dark:hover:bg-neutral-850/50 transition-colors">
+                  <tr key={log.id} className="hover:bg-gray-50/70 dark:hover:bg-neutral-800/50 transition-colors">
                     <td className="py-3.5 px-4 font-mono text-[11px] text-gray-500 dark:text-neutral-400 whitespace-nowrap">
                       {log.sentAt}
                     </td>
@@ -489,46 +489,61 @@ export default function EmailNotificationManager({
 
       {/* Detail Preview Modal */}
       {previewLog && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-neutral-800">
-              <div className="flex items-center gap-2">
-                <span className="p-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 rounded-xl">
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-[100] flex items-center justify-center p-4"
+          onClick={() => setPreviewLog(null)}
+        >
+          <div
+            className="bg-white dark:bg-neutral-900 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-6 pb-3 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-neutral-800 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="p-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 rounded-xl shrink-0">
                   <Mail className="w-5 h-5" />
                 </span>
-                <div>
-                  <h3 className="font-extrabold text-sm text-gray-900 dark:text-neutral-100">
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-sm text-gray-900 dark:text-neutral-100 truncate">
                     Pratinjau Pesan Email Notifikasi
                   </h3>
-                  <span className="text-[10px] text-gray-500 font-mono">{previewLog.id} • {previewLog.sentAt}</span>
+                  <span className="text-[10px] text-gray-500 font-mono block truncate">{previewLog.id} • {previewLog.sentAt}</span>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setPreviewLog(null)}
-                className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-200 rounded-lg cursor-pointer"
+                className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-200 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="bg-gray-50 dark:bg-neutral-800/80 p-3 rounded-xl space-y-1.5 font-mono text-[11px] border border-gray-100 dark:border-neutral-750">
-                <div className="flex"><span className="w-20 font-bold text-gray-500">Penerima:</span> <span className="font-bold text-emerald-700 dark:text-emerald-400">{previewLog.recipientEmail} ({previewLog.recipientName})</span></div>
-                <div className="flex"><span className="w-20 font-bold text-gray-500">Subjek:</span> <span className="font-bold text-gray-900 dark:text-neutral-100">{previewLog.subject}</span></div>
-                <div className="flex"><span className="w-20 font-bold text-gray-500">Kategori:</span> <span>{previewLog.triggerEvent}</span></div>
+            <div className="p-4 sm:p-6 space-y-3 text-xs overflow-y-auto flex-1">
+              <div className="bg-gray-50 dark:bg-neutral-800/80 p-3 rounded-xl space-y-2 font-mono text-[11px] border border-gray-100 dark:border-neutral-700">
+                <div className="flex flex-col sm:flex-row sm:gap-2">
+                  <span className="sm:w-20 shrink-0 font-bold text-gray-500 dark:text-neutral-400">Penerima:</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400 break-all">{previewLog.recipientEmail} ({previewLog.recipientName})</span>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:gap-2">
+                  <span className="sm:w-20 shrink-0 font-bold text-gray-500 dark:text-neutral-400">Subjek:</span>
+                  <span className="font-bold text-gray-900 dark:text-neutral-100 break-words">{previewLog.subject}</span>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:gap-2">
+                  <span className="sm:w-20 shrink-0 font-bold text-gray-500 dark:text-neutral-400">Kategori:</span>
+                  <span className="text-gray-800 dark:text-neutral-200">{previewLog.triggerEvent}</span>
+                </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-600 dark:text-neutral-400">Isi Pesan Email:</label>
-                <div className="bg-gray-900 text-gray-100 dark:bg-black p-4 rounded-xl font-mono text-xs whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto border border-gray-800">
+                <label className="text-[11px] font-bold text-gray-600 dark:text-neutral-400 block">Isi Pesan Email:</label>
+                <div className="bg-gray-900 text-gray-100 dark:bg-black p-4 rounded-xl font-mono text-xs whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto border border-gray-800 break-words">
                   {previewLog.body}
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-neutral-800">
+            <div className="p-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-neutral-800 shrink-0">
               <button
                 type="button"
                 onClick={() => handleCopyText(previewLog.body)}
@@ -538,7 +553,7 @@ export default function EmailNotificationManager({
                 {copiedSuccess ? 'Berhasil Disalin!' : 'Salin Teks Email'}
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleOpenNativeMailto(previewLog.recipientEmail, previewLog.subject, previewLog.body)}
@@ -563,14 +578,20 @@ export default function EmailNotificationManager({
 
       {/* Test Email Modal */}
       {isTestModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-neutral-800">
-              <div className="flex items-center gap-2">
-                <span className="p-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 rounded-xl">
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-[100] flex items-center justify-center p-4"
+          onClick={() => setIsTestModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-neutral-900 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-6 pb-3 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-neutral-800 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="p-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 rounded-xl shrink-0">
                   <Send className="w-5 h-5" />
                 </span>
-                <h3 className="font-extrabold text-sm text-gray-900 dark:text-neutral-100">
+                <h3 className="font-extrabold text-sm text-gray-900 dark:text-neutral-100 truncate">
                   Uji Coba Kirim Email Notifikasi
                 </h3>
               </div>
@@ -578,81 +599,83 @@ export default function EmailNotificationManager({
               <button
                 type="button"
                 onClick={() => setIsTestModalOpen(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-200 rounded-lg cursor-pointer"
+                className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-200 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {testSuccessMsg && (
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs rounded-xl border border-emerald-200/50 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{testSuccessMsg}</span>
-              </div>
-            )}
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              {testSuccessMsg && (
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs rounded-xl border border-emerald-200/50 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{testSuccessMsg}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleSendTestEmail} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-gray-700 dark:text-neutral-300 block">Email Penerima</label>
-                <input
-                  type="email"
-                  value={testRecipient}
-                  onChange={(e) => setTestRecipient(e.target.value)}
-                  required
-                  placeholder="operasional.scb@gmail.com"
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
-                />
-              </div>
+              <form onSubmit={handleSendTestEmail} className="space-y-3 text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-700 dark:text-neutral-300 block">Email Penerima</label>
+                  <input
+                    type="email"
+                    value={testRecipient}
+                    onChange={(e) => setTestRecipient(e.target.value)}
+                    required
+                    placeholder="operasional.scb@gmail.com"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                  />
+                </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-gray-700 dark:text-neutral-300 block">Subjek Email</label>
-                <input
-                  type="text"
-                  value={testSubject}
-                  onChange={(e) => setTestSubject(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-700 dark:text-neutral-300 block">Subjek Email</label>
+                  <input
+                    type="text"
+                    value={testSubject}
+                    onChange={(e) => setTestSubject(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-gray-700 dark:text-neutral-300 block">Isi Pesan Email</label>
-                <textarea
-                  rows={5}
-                  value={testBody}
-                  onChange={(e) => setTestBody(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-xs"
-                />
-              </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-gray-700 dark:text-neutral-300 block">Isi Pesan Email</label>
+                  <textarea
+                    rows={5}
+                    value={testBody}
+                    onChange={(e) => setTestBody(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-xs"
+                  />
+                </div>
 
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsTestModalOpen(false)}
-                  className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 hover:bg-gray-200 text-gray-700 dark:text-neutral-300 font-bold rounded-xl cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={testSending}
-                  className="px-5 py-2 bg-[#0F8A5F] hover:bg-[#0D7752] text-white font-bold rounded-xl cursor-pointer flex items-center gap-1.5 shadow-sm"
-                >
-                  {testSending ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Proses...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5" />
-                      Kirim Email Uji Coba
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsTestModalOpen(false)}
+                    className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 hover:bg-gray-200 dark:hover:bg-neutral-700 text-gray-700 dark:text-neutral-300 font-bold rounded-xl cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={testSending}
+                    className="px-5 py-2 bg-[#0F8A5F] hover:bg-[#0D7752] text-white font-bold rounded-xl cursor-pointer flex items-center gap-1.5 shadow-sm"
+                  >
+                    {testSending ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        Proses...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        Kirim Email Uji Coba
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}

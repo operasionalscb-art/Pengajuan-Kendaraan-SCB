@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Booking, Vehicle } from '../types';
 import {
   TRAVEL_CLASSIFICATIONS,
@@ -113,6 +113,17 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
   const [classificationFilter, setClassificationFilter] = useState<string>('all');
   const [locationMode, setLocationMode] = useState<'lokasi' | 'wilayah'>('lokasi');
   const [purposeMode, setPurposeMode] = useState<'donut' | 'batang' | 'kegiatan'>('donut');
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   // Filter approved/completed bookings for reports to avoid including drafts or rejected runs
   const activeReportBookings = useMemo(
@@ -194,22 +205,24 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
       }
     });
 
+    const labelMax = isMobile ? 14 : 22;
     const total = analyticsBookings.length || 1;
     return Array.from(map.values())
       .sort((a, b) => b.count - a.count || b.passengers - a.passengers)
       .map(item => ({
-        name: truncateLabel(item.fullName, 22),
+        name: truncateLabel(item.fullName, labelMax),
         fullName: item.fullName,
         count: item.count,
         passengers: item.passengers,
         percentage: (item.count / total) * 100
       }));
-  }, [analyticsBookings, locationMode]);
+  }, [analyticsBookings, locationMode, isMobile]);
 
   // 6. Purpose / Travel Classification aggregation
   const purposeDistribution = useMemo(() => {
     const total = analyticsBookings.length || 1;
     const isClassificationMode = purposeMode !== 'kegiatan';
+    const labelMax = isMobile ? 14 : 20;
 
     if (isClassificationMode) {
       const counts = new Map<string, { count: number; passengers: number }>();
@@ -230,7 +243,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
         .map((cls) => {
           const entry = counts.get(cls) || { count: 0, passengers: 0 };
           return {
-            name: truncateLabel(cls, 20),
+            name: truncateLabel(cls, labelMax),
             fullName: cls,
             count: entry.count,
             passengers: entry.passengers,
@@ -264,14 +277,14 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
     return Array.from(map.values())
       .sort((a, b) => b.count - a.count || b.passengers - a.passengers)
       .map((item, idx) => ({
-        name: truncateLabel(item.fullName, 24),
+        name: truncateLabel(item.fullName, isMobile ? 14 : 24),
         fullName: item.fullName,
         count: item.count,
         passengers: item.passengers,
         percentage: (item.count / total) * 100,
         color: fallbackColors[idx % fallbackColors.length],
       }));
-  }, [analyticsBookings, purposeMode, classificationFilter]);
+  }, [analyticsBookings, purposeMode, classificationFilter, isMobile]);
 
   // Color palette for charts cells
   const COLORS = ['#0F8A5F', '#10B981', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#6B7280'];
@@ -324,13 +337,13 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
   return (
     <div className="space-y-6">
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         
         {/* Total usage count */}
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-5 flex items-center justify-between">
-          <div className="space-y-1">
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">Total Penggunaan Disetujui</span>
-            <p className="text-3xl font-black text-neutral-800 dark:text-neutral-100 tabular-nums">{totalUsageCount} <span className="text-lg font-bold text-neutral-500 dark:text-neutral-450">Sesi</span></p>
+            <p className="text-2xl sm:text-3xl font-black text-neutral-800 dark:text-neutral-100 tabular-nums">{totalUsageCount} <span className="text-base sm:text-lg font-bold text-neutral-500 dark:text-neutral-400">Sesi</span></p>
             <p className="text-[10px] text-[#0F8A5F] dark:text-emerald-400 font-bold">Terhitung dari booking yang disetujui / selesai</p>
           </div>
           <div className="bg-green-50 dark:bg-emerald-950/20 p-3.5 rounded-2xl text-[#0F8A5F] dark:text-emerald-400 shrink-0">
@@ -339,12 +352,12 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
         </div>
 
         {/* Most Used Vehicle */}
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-5 flex items-center justify-between col-span-1 sm:col-span-1 lg:col-span-2">
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-5 flex items-center justify-between gap-3 col-span-1 sm:col-span-1 lg:col-span-2">
           <div className="space-y-1.5 flex-1 min-w-0">
             <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">Kendaraan Paling Sering Digunakan</span>
             {topVehicle ? (
               <div>
-                <p className="text-lg font-extrabold text-neutral-850 dark:text-neutral-200 truncate">{topVehicle.name}</p>
+                <p className="text-base sm:text-lg font-extrabold text-neutral-800 dark:text-neutral-200 truncate">{topVehicle.name}</p>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 font-semibold tabular-nums">{topVehicle.plat} • <span className="text-[#0F8A5F] dark:text-emerald-400 font-bold">{topVehicle.count} kali peminjaman</span></p>
               </div>
             ) : (
@@ -357,13 +370,13 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
         </div>
 
         {/* Selected Year stats filter */}
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-5 flex items-center justify-between">
-          <div className="space-y-1">
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-wider block">Tahun Laporan</span>
             <select
               value={reportYear}
               onChange={(e) => setReportYear(Number(e.target.value))}
-              className="mt-1 font-bold text-lg text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 border-none outline-none cursor-pointer px-3 py-1.5 rounded-lg"
+              className="mt-1 font-bold text-base sm:text-lg text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 border-none outline-none cursor-pointer px-3 py-1.5 rounded-lg"
             >
               <option value={2025} className="bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-100">Tahun 2025</option>
               <option value={2026} className="bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-100">Tahun 2026</option>
@@ -380,26 +393,27 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
       {/* Graphs Print Section */}
       <div className="space-y-6" id="reports-print-section">
         {/* Row 1: Monthly & Vehicle Utilization */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           {/* Monthly utilization chart */}
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-6 space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100">Tren Peminjaman Per Bulan</h3>
                 <p className="text-[10px] text-neutral-400 dark:text-neutral-500">Total sebaran pemakaian kendaraan pada tahun {reportYear}</p>
               </div>
-              <BarChart3 className="w-4 h-4 text-[#0F8A5F] dark:text-emerald-400" />
+              <BarChart3 className="w-4 h-4 text-[#0F8A5F] dark:text-emerald-400 shrink-0" />
             </div>
 
             <div className="h-64 mt-2">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyDistribution} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                <BarChart data={monthlyDistribution} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" className="dark:stroke-neutral-800" />
-                  <XAxis dataKey="name" fontSize={11} stroke="#9CA3AF" tickLine={false} />
-                  <YAxis fontSize={11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="name" fontSize={isMobile ? 10 : 11} stroke="#9CA3AF" tickLine={false} interval={isMobile ? 1 : 0} />
+                  <YAxis fontSize={isMobile ? 10 : 11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
                   <Tooltip 
                     content={<ChartTooltip unitLabel="Sesi" />}
-                    cursor={{ fill: 'rgba(15, 138, 95, 0.05)' }} 
+                    cursor={{ fill: 'rgba(15, 138, 95, 0.05)' }}
+                    wrapperStyle={{ zIndex: 30 }}
                   />
                   <Bar dataKey="Jumlah Penggunaan" fill="#0F8A5F" radius={[4, 4, 0, 0]} />
                 </BarChart>
@@ -408,7 +422,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
           </div>
 
           {/* Vehicle distribution circle chart */}
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-6 space-y-4">
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-6 space-y-4 min-w-0">
             <div>
               <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100">Rasio Penggunaan Per Kendaraan</h3>
               <p className="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">Bandingan intensitas peminjaman masing-masing armada</p>
@@ -423,8 +437,8 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                         data={vehicleDistribution.filter(v => v.count > 0)}
                         cx="50%"
                         cy="50%"
-                        innerRadius={45}
-                        outerRadius={75}
+                        innerRadius={isMobile ? 40 : 45}
+                        outerRadius={isMobile ? 68 : 75}
                         paddingAngle={4}
                         dataKey="count"
                       >
@@ -432,7 +446,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip content={<ChartTooltip unitLabel="Sesi" />} />
+                      <Tooltip content={<ChartTooltip unitLabel="Sesi" />} wrapperStyle={{ zIndex: 30 }} />
                     </PieChart>
                   </ResponsiveContainer>
                 ) : (
@@ -441,7 +455,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
               </div>
 
               {/* List labels */}
-              <div className="sm:col-span-7 flex flex-col justify-center space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300 font-medium">
+              <div className="sm:col-span-7 flex flex-col justify-center space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300 font-medium min-w-0">
                 {vehicleDistribution.map((item, index) => (
                   <div key={item.id} className="flex items-center justify-between gap-2 border-b border-neutral-50 dark:border-neutral-800 pb-1">
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -462,8 +476,8 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
         </div>
 
         {/* Row 2 Toolbar: Filter for Location & Travel Classification Analytics */}
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm px-4 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0">
             <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100">
               Analisis Lokasi &amp; Klasifikasi Tujuan Perjalanan
             </h3>
@@ -472,9 +486,9 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 print:hidden">
+          <div className="flex flex-wrap items-center gap-2.5 print:hidden w-full lg:w-auto">
             {/* Period scope segmented control */}
-            <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-xl">
+            <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-xl max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setPeriodScope('all')}
@@ -504,7 +518,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
               value={vehicleFilter}
               onChange={(e) => setVehicleFilter(e.target.value)}
               aria-label="Filter kendaraan untuk grafik lokasi dan klasifikasi"
-              className="px-3 py-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-xl border border-transparent focus:border-[#0F8A5F] outline-none cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 px-3 py-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-xl border border-transparent focus:border-[#0F8A5F] outline-none cursor-pointer"
             >
               <option value="all" className="bg-white dark:bg-neutral-800">Semua Armada</option>
               {vehicles.map(v => (
@@ -519,7 +533,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
               value={classificationFilter}
               onChange={(e) => setClassificationFilter(e.target.value)}
               aria-label="Filter klasifikasi tujuan perjalanan"
-              className="px-3 py-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-xl border border-transparent focus:border-[#0F8A5F] outline-none cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 px-3 py-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-xl border border-transparent focus:border-[#0F8A5F] outline-none cursor-pointer"
             >
               <option value="all" className="bg-white dark:bg-neutral-800">Semua Klasifikasi</option>
               {TRAVEL_CLASSIFICATIONS.map(cls => (
@@ -532,16 +546,16 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
         </div>
 
         {/* Row 2: Location & Usage Purpose Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           
           {/* Chart 3: Grafik Lokasi Tujuan */}
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-6 flex flex-col justify-between space-y-5">
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-6 flex flex-col justify-between space-y-5 min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
                 <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-[#0F8A5F] dark:text-emerald-400 shrink-0 mt-0.5">
                   <MapPin className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100">Grafik Lokasi Tujuan</h3>
                   <p className="text-[11px] text-neutral-400 dark:text-neutral-500">
                     Distribusi destinasi perjalanan kendaraan terbanyak
@@ -550,7 +564,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
               </div>
 
               {/* Mode toggle: Lokasi Spesifik vs Wilayah */}
-              <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-lg self-start shrink-0 print:hidden">
+              <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-lg self-start shrink-0 max-w-full overflow-x-auto print:hidden">
                 <button
                   type="button"
                   onClick={() => setLocationMode('lokasi')}
@@ -583,21 +597,22 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                     <BarChart
                       data={topLocationsChartData}
                       layout="vertical"
-                      margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
+                      margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E5E7EB" className="dark:stroke-neutral-800" />
-                      <XAxis type="number" fontSize={11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
+                      <XAxis type="number" fontSize={isMobile ? 10 : 11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
                       <YAxis
                         type="category"
                         dataKey="name"
-                        width={130}
-                        fontSize={11}
+                        width={isMobile ? 96 : 130}
+                        fontSize={isMobile ? 10 : 11}
                         stroke="#6B7280"
                         tickLine={false}
                       />
                       <Tooltip
                         content={<ChartTooltip unitLabel="Sesi" />}
                         cursor={{ fill: 'rgba(15, 138, 95, 0.06)' }}
+                        wrapperStyle={{ zIndex: 30 }}
                       />
                       <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={20}>
                         {topLocationsChartData.map((_, index) => (
@@ -640,13 +655,13 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
           </div>
 
           {/* Chart 4: Grafik Klasifikasi Tujuan Perjalanan */}
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-6 flex flex-col justify-between space-y-5">
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-100 dark:border-neutral-800 shadow-sm p-4 sm:p-6 flex flex-col justify-between space-y-5 min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
                 <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5">
                   <Tag className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100">Grafik Klasifikasi Tujuan Perjalanan</h3>
                   <p className="text-[11px] text-neutral-400 dark:text-neutral-500">
                     Proporsi kategori perjalanan (Lomba, Berobat, Dinas, Lainnya)
@@ -655,7 +670,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
               </div>
 
               {/* Mode toggle: Donut Klasifikasi vs Batang Klasifikasi vs Detail Kegiatan */}
-              <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-lg self-start shrink-0 print:hidden">
+              <div className="inline-flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-lg self-start shrink-0 max-w-full overflow-x-auto print:hidden">
                 <button
                   type="button"
                   onClick={() => setPurposeMode('donut')}
@@ -700,21 +715,22 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                       <BarChart
                         data={purposeDistribution}
                         layout="vertical"
-                        margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
+                        margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E5E7EB" className="dark:stroke-neutral-800" />
-                        <XAxis type="number" fontSize={11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
+                        <XAxis type="number" fontSize={isMobile ? 10 : 11} stroke="#9CA3AF" tickLine={false} allowDecimals={false} />
                         <YAxis
                           type="category"
                           dataKey="name"
-                          width={135}
-                          fontSize={11}
+                          width={isMobile ? 96 : 135}
+                          fontSize={isMobile ? 10 : 11}
                           stroke="#6B7280"
                           tickLine={false}
                         />
                         <Tooltip
                           content={<ChartTooltip unitLabel="Sesi" />}
                           cursor={{ fill: 'rgba(15, 138, 95, 0.06)' }}
+                          wrapperStyle={{ zIndex: 30 }}
                         />
                         <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={20}>
                           {purposeDistribution.map((entry, index) => (
@@ -726,15 +742,15 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                    <div className="sm:col-span-5 h-56 flex items-center justify-center relative">
+                    <div className="sm:col-span-5 h-52 sm:h-56 flex items-center justify-center relative">
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
                             data={nonZeroPurposeChartData}
                             cx="50%"
                             cy="50%"
-                            innerRadius={48}
-                            outerRadius={78}
+                            innerRadius={isMobile ? 42 : 48}
+                            outerRadius={isMobile ? 68 : 78}
                             paddingAngle={3}
                             dataKey="count"
                           >
@@ -742,11 +758,11 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                               <Cell key={`purpose-cell-${index}`} fill={entry.color} />
                             ))}
                           </Pie>
-                          <Tooltip content={<ChartTooltip unitLabel="Sesi" />} />
+                          <Tooltip content={<ChartTooltip unitLabel="Sesi" />} wrapperStyle={{ zIndex: 30 }} />
                         </PieChart>
                       </ResponsiveContainer>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                        <span className="text-lg font-black text-neutral-800 dark:text-neutral-100 tabular-nums leading-none">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none z-10">
+                        <span className="text-base sm:text-lg font-black text-neutral-800 dark:text-neutral-100 tabular-nums leading-none">
                           {analyticsBookings.length}
                         </span>
                         <span className="text-[10px] font-semibold text-neutral-400 dark:text-neutral-500 mt-1">
@@ -756,7 +772,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                     </div>
 
                     {/* Classification Breakdown with Progress Bars */}
-                    <div className="sm:col-span-7 space-y-2.5 max-h-56 overflow-y-auto scrollbar-thin pr-1">
+                    <div className="sm:col-span-7 space-y-2.5 max-h-56 overflow-y-auto scrollbar-thin pr-1 min-w-0">
                       {purposeDistribution.map((item, index) => {
                         const isEmpty = item.count === 0;
                         return (
@@ -789,7 +805,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
                 )}
 
                 {/* Footer summary metadata */}
-                <div className="border-t border-neutral-100 dark:border-neutral-800 pt-3 flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
+                <div className="border-t border-neutral-100 dark:border-neutral-800 pt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
                   <span>
                     Dominan: <strong className="text-neutral-800 dark:text-neutral-200">{nonZeroPurposeChartData[0]?.fullName}</strong>
                   </span>
@@ -813,18 +829,18 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
       </div>
 
       {/* Export operations cards */}
-      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-150 dark:border-neutral-800 p-6 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div>
+      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6">
+        <div className="min-w-0">
           <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-100 block">Ekspor Dokumen Laporan Peminjaman</h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 font-medium mt-1">Unduh seluruh berkas data history peminjaman kendaraan operasional secara instan.</p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto shrink-0">
           {/* Download CSV button */}
           <button
             type="button"
             onClick={downloadCSVReport}
-            className="w-full sm:w-auto px-4 py-2.5 bg-emerald-50 dark:bg-[#0F8A5F]/15 hover:bg-emerald-100 dark:hover:bg-[#0F8A5F]/25 text-[#0F8A5F] dark:text-emerald-450 border border-[#0F8A5F]/20 dark:border-emerald-800/30 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto px-4 py-2.5 bg-emerald-50 dark:bg-[#0F8A5F]/15 hover:bg-emerald-100 dark:hover:bg-[#0F8A5F]/25 text-[#0F8A5F] dark:text-emerald-400 border border-[#0F8A5F]/20 dark:border-emerald-800/30 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4" /> Ekspor ke Excel (CSV)
           </button>
@@ -833,7 +849,7 @@ export default function ReportsView({ bookings, vehicles }: ReportsViewProps) {
           <button
             type="button"
             onClick={handlePrint}
-            className="w-full sm:w-auto px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-750 text-neutral-700 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Printer className="w-4 h-4" /> Cetak Laporan / PDF
           </button>

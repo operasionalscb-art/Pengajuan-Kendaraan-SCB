@@ -40,6 +40,8 @@ export interface Booking {
   created_at: string;
   keterangan_tambahan?: string;
   tujuan_place_id?: string;
+  created_by_uid?: string;
+  created_by_email?: string;
 }
 
 export interface AppNotification {
@@ -54,13 +56,31 @@ export interface AppNotification {
 export type AppRole = 'Pemohon' | 'Operator' | 'Super Admin';
 
 export interface UserProfile {
+  uid?: string;
   email: string;
   nama: string;
   jabatan: string;
   role: AppRole;
   password?: string;
   status?: 'Menunggu Persetujuan' | 'Disetujui' | 'Ditolak';
+  isActive?: boolean;
   permissions?: string[];
+  updatedAt?: string;
+}
+
+export interface StaffRoleDoc {
+  email: string;
+  role: AppRole;
+  isActive: boolean;
+  status?: 'Menunggu Persetujuan' | 'Disetujui' | 'Ditolak';
+  uid?: string;
+  updatedAt?: string;
+}
+
+export interface StaffCacheItem {
+  email: string;
+  username: string;
+  nama: string;
 }
 
 export interface EmailNotificationLog {

@@ -1,8 +1,437 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // ------------------- Global Helpers -------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedInAndVerified() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function verifiedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailToKey(emailStr) {
+      return emailStr.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function callerEmailKey() {
+      return emailToKey(verifiedEmail());
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.@+\\-]+$');
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedInAndVerified() && verifiedEmail() == 'operasional.scb@gmail.com';
+    }
+
+    function hasStaffRoleDoc() {
+      return exists(/databases/$(database)/documents/staff_roles/$(callerEmailKey()));
+    }
+
+    function callerStaffRole() {
+      return get(/databases/$(database)/documents/staff_roles/$(callerEmailKey())).data;
+    }
+
+    function hasAdminMarker() {
+      return exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSuperAdmin() {
+      return isSignedInAndVerified() && (
+        isBootstrappedSuperAdmin()
+        || hasAdminMarker()
+        || (hasStaffRoleDoc() && callerStaffRole().isActive == true && callerStaffRole().role == 'Super Admin')
+      );
+    }
+
+    function isOperatorOrSuperAdmin() {
+      return isSignedInAndVerified() && (
+        isSuperAdmin()
+        || (hasStaffRoleDoc() && callerStaffRole().isActive == true && (callerStaffRole().role == 'Operator' || callerStaffRole().role == 'Super Admin'))
+      );
+    }
+
+    function isActiveStaff() {
+      return isSignedInAndVerified() && (
+        isBootstrappedSuperAdmin()
+        || hasAdminMarker()
+        || (hasStaffRoleDoc() && callerStaffRole().isActive == true)
+      );
+    }
+
+    // ------------------- Schema Validation Blueprints -------------------
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
+    }
+
+    function isValidStaffRoleDoc(data) {
+      return data.keys().hasAll(['email', 'role', 'isActive'])
+        && data.keys().hasOnly(['email', 'role', 'isActive', 'status', 'uid', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['Pemohon', 'Operator', 'Super Admin']
+        && data.isActive is bool
+        && (!('status' in data) || data.status in ['Menunggu Persetujuan', 'Disetujui', 'Ditolak'])
+        && (!('uid' in data) || (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidUserDoc(data) {
+      return data.keys().hasAll(['email', 'nama', 'jabatan', 'role'])
+        && data.keys().hasOnly(['uid', 'email', 'nama', 'jabatan', 'role', 'password', 'status', 'isActive', 'permissions', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 160
+        && data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 160
+        && data.role in ['Pemohon', 'Operator', 'Super Admin', 'Admin']
+        && (!('uid' in data) || (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128))
+        && (!('password' in data) || (data.password is string && data.password.size() <= 200))
+        && (!('status' in data) || data.status in ['Menunggu Persetujuan', 'Disetujui', 'Ditolak'])
+        && (!('isActive' in data) || data.isActive is bool)
+        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20 && (data.permissions.size() == 0 || data.permissions[0] is string)))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll(['id', 'nama_kendaraan', 'nomor_polisi', 'jenis', 'kapasitas', 'status'])
+        && data.keys().hasOnly(['id', 'nama_kendaraan', 'nomor_polisi', 'jenis', 'kapasitas', 'status'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.nama_kendaraan is string && data.nama_kendaraan.size() >= 1 && data.nama_kendaraan.size() <= 160
+        && data.nomor_polisi is string && data.nomor_polisi.size() >= 1 && data.nomor_polisi.size() <= 32
+        && data.jenis in ['Mobil Operasional', 'Minibus', 'Bus', 'Pickup', 'Lainnya']
+        && data.kapasitas is number && data.kapasitas >= 1 && data.kapasitas <= 100
+        && data.status in ['Tersedia', 'Dalam Perbaikan', 'Nonaktif'];
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'id', 'kendaraan_id', 'tanggal_mulai', 'tanggal_selesai',
+          'jam_mulai', 'jam_selesai', 'penanggung_jawab', 'jabatan',
+          'kegiatan', 'tujuan', 'jumlah_penumpang', 'daftar_penumpang',
+          'status', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'id', 'kendaraan_id', 'tanggal_mulai', 'tanggal_selesai',
+          'jam_mulai', 'jam_selesai', 'penanggung_jawab', 'jabatan',
+          'kegiatan', 'klasifikasi_tujuan', 'tujuan', 'tujuan_kota_kabupaten',
+          'tujuan_place_id', 'jumlah_penumpang', 'daftar_penumpang',
+          'keterangan_tambahan', 'status', 'created_at', 'created_by_uid', 'created_by_email'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.kendaraan_id is string && data.kendaraan_id.size() >= 1 && data.kendaraan_id.size() <= 64
+        && data.tanggal_mulai is string && data.tanggal_mulai.size() == 10
+        && data.tanggal_selesai is string && data.tanggal_selesai.size() == 10
+        && data.jam_mulai is string && data.jam_mulai.size() >= 4 && data.jam_mulai.size() <= 10
+        && data.jam_selesai is string && data.jam_selesai.size() >= 4 && data.jam_selesai.size() <= 10
+        && data.penanggung_jawab is string && data.penanggung_jawab.size() >= 1 && data.penanggung_jawab.size() <= 160
+        && data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 160
+        && data.kegiatan is string && data.kegiatan.size() >= 1 && data.kegiatan.size() <= 300
+        && data.tujuan is string && data.tujuan.size() >= 1 && data.tujuan.size() <= 300
+        && data.jumlah_penumpang is number && data.jumlah_penumpang >= 1 && data.jumlah_penumpang <= 100
+        && data.daftar_penumpang is list && data.daftar_penumpang.size() <= 100 && (data.daftar_penumpang.size() == 0 || data.daftar_penumpang[0] is string)
+        && data.status in ['Draft', 'Menunggu Persetujuan', 'Disetujui', 'Ditolak', 'Selesai']
+        && data.created_at is string && data.created_at.size() >= 10 && data.created_at.size() <= 64
+        && (!('klasifikasi_tujuan' in data) || (data.klasifikasi_tujuan is string && data.klasifikasi_tujuan.size() <= 80))
+        && (!('tujuan_kota_kabupaten' in data) || (data.tujuan_kota_kabupaten is string && data.tujuan_kota_kabupaten.size() <= 120))
+        && (!('tujuan_place_id' in data) || (data.tujuan_place_id is string && data.tujuan_place_id.size() <= 200))
+        && (!('keterangan_tambahan' in data) || (data.keterangan_tambahan is string && data.keterangan_tambahan.size() <= 600))
+        && (!('created_by_uid' in data) || (data.created_by_uid is string && data.created_by_uid.size() <= 128))
+        && (!('created_by_email' in data) || (data.created_by_email is string && data.created_by_email.size() <= 160));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'title', 'message', 'timestamp', 'isRead', 'type'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'timestamp', 'isRead', 'type'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && data.isRead is bool
+        && data.type in ['info', 'success', 'warning', 'alert'];
+    }
+
+    function isValidEmailLog(data) {
+      return data.keys().hasAll(['id', 'recipientEmail', 'recipientName', 'recipientRole', 'subject', 'body', 'sentAt', 'triggerEvent', 'status'])
+        && data.keys().hasOnly(['id', 'recipientEmail', 'recipientName', 'recipientRole', 'subject', 'body', 'sentAt', 'triggerEvent', 'status', 'bookingId'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 80
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 320
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 160
+        && data.recipientRole is string && data.recipientRole.size() >= 1 && data.recipientRole.size() <= 64
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 300
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 5000
+        && data.sentAt is string && data.sentAt.size() >= 1 && data.sentAt.size() <= 64
+        && data.triggerEvent in ['Pengajuan Baru', 'Perubahan Status Peminjaman', 'Pendaftaran Akun Baru', 'Tes Notifikasi']
+        && data.status in ['Terkirim', 'Gagal', 'Pending']
+        && (!('bookingId' in data) || (data.bookingId is string && data.bookingId.size() <= 64));
+    }
+
+    function isValidEmailConfig(data) {
+      return data.keys().hasAll(['operatorEmail', 'notifyNewBooking', 'notifyStatusChange', 'notifyUserRegistration', 'enableDirectMailto'])
+        && data.keys().hasOnly(['operatorEmail', 'notifyNewBooking', 'notifyStatusChange', 'notifyUserRegistration', 'enableDirectMailto'])
+        && data.operatorEmail is string && data.operatorEmail.size() <= 500
+        && data.notifyNewBooking is bool
+        && data.notifyStatusChange is bool
+        && data.notifyUserRegistration is bool
+        && data.enableDirectMailto is bool;
+    }
+
+    function isValidSeedStatus(data) {
+      return data.keys().hasAll(['initialized', 'seededAt'])
+        && data.keys().hasOnly(['initialized', 'seededAt'])
+        && data.initialized is bool
+        && data.seededAt is string && data.seededAt.size() <= 64;
+    }
+
+    function isBookingOwner() {
+      return ('created_by_uid' in existing() && existing().created_by_uid == request.auth.uid)
+        || ('created_by_email' in existing() && existing().created_by_email.lower() == verifiedEmail());
+    }
+
+    // ------------------- Collection Rules -------------------
+
+    // 1. /admins/{uid}
+    match /admins/{uid} {
+      allow get: if isSignedInAndVerified() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if false;
+      allow create: if isSignedInAndVerified()
+        && isValidId(uid)
+        && isValidAdminDoc(incoming())
+        && incoming().uid == uid
+        && (
+          isSuperAdmin()
+          || (
+            request.auth.uid == uid
+            && incoming().email.lower() == verifiedEmail()
+            && (
+              isBootstrappedSuperAdmin()
+              || (hasStaffRoleDoc() && callerStaffRole().isActive == true && callerStaffRole().role == 'Super Admin')
+            )
+          )
+        );
+      allow update: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidAdminDoc(incoming())
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'createdAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // 2. /staff_roles/{emailKey}
+    match /staff_roles/{emailKey} {
+      allow get: if isSignedInAndVerified() && isValidId(emailKey) && (emailKey == callerEmailKey() || isSuperAdmin());
+      allow list: if isSignedInAndVerified() && (
+        existing().email == verifiedEmail()
+        || isSuperAdmin()
+      );
+      allow create: if isSignedInAndVerified()
+        && isValidId(emailKey)
+        && isValidStaffRoleDoc(incoming())
+        && (
+          isSuperAdmin()
+          || (
+            emailKey == callerEmailKey()
+            && incoming().email.lower() == verifiedEmail()
+            && (
+              (isBootstrappedSuperAdmin() && incoming().role == 'Super Admin' && incoming().isActive == true)
+              || (
+                incoming().uid == request.auth.uid
+                && incoming().role == 'Pemohon'
+                && incoming().isActive == false
+                && incoming().status == 'Menunggu Persetujuan'
+              )
+              || (
+                exists(/databases/$(database)/documents/users/$(verifiedEmail()))
+                && (
+                  get(/databases/$(database)/documents/users/$(verifiedEmail())).data.role == incoming().role
+                  || (get(/databases/$(database)/documents/users/$(verifiedEmail())).data.role == 'Admin' && incoming().role == 'Super Admin')
+                )
+                && (!('status' in get(/databases/$(database)/documents/users/$(verifiedEmail())).data) || get(/databases/$(database)/documents/users/$(verifiedEmail())).data.status == 'Disetujui')
+                && (!('isActive' in get(/databases/$(database)/documents/users/$(verifiedEmail())).data) || get(/databases/$(database)/documents/users/$(verifiedEmail())).data.isActive == true)
+                && incoming().isActive == true
+                && incoming().uid == request.auth.uid
+              )
+            )
+          )
+        );
+      allow update: if isSuperAdmin()
+        && isValidId(emailKey)
+        && isValidStaffRoleDoc(incoming())
+        && incoming().email.lower() == existing().email.lower()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'isActive', 'status', 'uid', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(emailKey);
+    }
+
+    // 3. /users/{userId}
+    match /users/{userId} {
+      allow get: if isSignedInAndVerified() && isValidUserDocId(userId) && (
+        userId.lower() == verifiedEmail()
+        || existing().email.lower() == verifiedEmail()
+        || isSuperAdmin()
+      );
+      allow list: if isSignedInAndVerified() && (
+        existing().email == verifiedEmail()
+        || isSuperAdmin()
+      );
+      allow create: if isSignedInAndVerified()
+        && isValidUserDocId(userId)
+        && isValidUserDoc(incoming())
+        && !('password' in incoming())
+        && (
+          isSuperAdmin()
+          || (
+            userId.lower() == verifiedEmail()
+            && incoming().email.lower() == verifiedEmail()
+            && incoming().uid == request.auth.uid
+            && (
+              (isBootstrappedSuperAdmin() && incoming().role == 'Super Admin' && incoming().status == 'Disetujui' && incoming().isActive == true)
+              || (incoming().role == 'Pemohon' && incoming().status == 'Menunggu Persetujuan' && incoming().isActive == false)
+            )
+          )
+        );
+      allow update: if isSignedInAndVerified()
+        && isValidUserDocId(userId)
+        && isValidUserDoc(incoming())
+        && (!('password' in incoming()) || ('password' in existing() && incoming().password == existing().password))
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'email', 'nama', 'jabatan', 'role', 'password', 'status', 'isActive', 'permissions', 'updatedAt']))
+          || (
+            (userId.lower() == verifiedEmail() || existing().email.lower() == verifiedEmail())
+            && incoming().email.lower() == existing().email.lower()
+            && incoming().role == existing().role
+            && (!('status' in existing()) || incoming().status == existing().status)
+            && (!('isActive' in existing()) || incoming().isActive == existing().isActive)
+            && incoming().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidUserDocId(userId);
+    }
+
+    // 4. /vehicles/{vehicleId}
+    match /vehicles/{vehicleId} {
+      allow get: if isActiveStaff() && isValidId(vehicleId);
+      allow list: if isActiveStaff();
+      allow create: if isOperatorOrSuperAdmin() && isValidId(vehicleId) && isValidVehicle(incoming());
+      allow update: if isOperatorOrSuperAdmin()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama_kendaraan', 'nomor_polisi', 'jenis', 'kapasitas', 'status']);
+      allow delete: if isOperatorOrSuperAdmin() && isValidId(vehicleId);
+    }
+
+    // 5. /bookings/{bookingId}
+    match /bookings/{bookingId} {
+      allow get: if isActiveStaff() && isValidId(bookingId);
+      allow list: if isActiveStaff();
+      allow create: if isActiveStaff()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId
+        && incoming().created_by_uid == request.auth.uid
+        && incoming().created_by_email.lower() == verifiedEmail()
+        && exists(/databases/$(database)/documents/vehicles/$(incoming().kendaraan_id))
+        && (isOperatorOrSuperAdmin() || incoming().status in ['Draft', 'Menunggu Persetujuan']);
+      allow update: if isActiveStaff()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == existing().id
+        && incoming().created_at == existing().created_at
+        && (!('created_by_uid' in existing()) || incoming().created_by_uid == existing().created_by_uid)
+        && (
+          (isOperatorOrSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kendaraan_id', 'tanggal_mulai', 'tanggal_selesai', 'jam_mulai', 'jam_selesai',
+            'penanggung_jawab', 'jabatan', 'kegiatan', 'klasifikasi_tujuan', 'tujuan',
+            'tujuan_kota_kabupaten', 'tujuan_place_id', 'jumlah_penumpang', 'daftar_penumpang',
+            'keterangan_tambahan', 'status'
+          ]))
+          || (
+            isBookingOwner()
+            && existing().status in ['Draft', 'Menunggu Persetujuan']
+            && incoming().status in ['Draft', 'Menunggu Persetujuan']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'kendaraan_id', 'tanggal_mulai', 'tanggal_selesai', 'jam_mulai', 'jam_selesai',
+              'penanggung_jawab', 'jabatan', 'kegiatan', 'klasifikasi_tujuan', 'tujuan',
+              'tujuan_kota_kabupaten', 'tujuan_place_id', 'jumlah_penumpang', 'daftar_penumpang',
+              'keterangan_tambahan', 'status'
+            ])
+          )
+        );
+      allow delete: if isActiveStaff()
+        && isValidId(bookingId)
+        && (isOperatorOrSuperAdmin() || (isBookingOwner() && existing().status in ['Draft', 'Menunggu Persetujuan']));
+    }
+
+    // 6. /notifications/{notificationId}
+    match /notifications/{notificationId} {
+      allow get: if isActiveStaff() && isValidId(notificationId);
+      allow list: if isActiveStaff();
+      allow create: if isActiveStaff()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId;
+      allow update: if isActiveStaff()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          || (isOperatorOrSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'timestamp', 'isRead', 'type']))
+        );
+      allow delete: if isActiveStaff() && isValidId(notificationId);
+    }
+
+    // 7. /email_logs/{logId}
+    match /email_logs/{logId} {
+      allow get: if isOperatorOrSuperAdmin() && isValidId(logId);
+      allow list: if isOperatorOrSuperAdmin();
+      allow create: if isActiveStaff()
+        && isValidId(logId)
+        && isValidEmailLog(incoming())
+        && incoming().id == logId;
+      allow update: if false;
+      allow delete: if isOperatorOrSuperAdmin() && isValidId(logId);
+    }
+
+    // 8. /settings/{settingId}
+    match /settings/{settingId} {
+      allow get: if isActiveStaff() && isValidId(settingId);
+      allow list: if false;
+      allow create: if (
+          settingId == 'seed_status' && isActiveStaff() && isValidSeedStatus(incoming())
+        ) || (
+          settingId == 'email_config' && isOperatorOrSuperAdmin() && isValidEmailConfig(incoming())
+        );
+      allow update: if (
+          settingId == 'seed_status' && isActiveStaff() && isValidSeedStatus(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'seededAt'])
+        ) || (
+          settingId == 'email_config' && isOperatorOrSuperAdmin() && isValidEmailConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['operatorEmail', 'notifyNewBooking', 'notifyStatusChange', 'notifyUserRegistration', 'enableDirectMailto'])
+        );
+      allow delete: if false;
     }
   }
 }
